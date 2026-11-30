@@ -81,6 +81,27 @@ test("renderBuilder: 02965.1 НЕ в каталоге карточек окна 
   assert.ok(!has(SENSOR), "выносной датчик 02965.1 из карточек выбора УБРАН (его добавляет расчёт)");
 });
 
+test("Flat 22684.4.11: 03992 нельзя выбрать, ранее сохранённый слот остаётся доступен для исправления", () => {
+  const manifest = require("../catalog/current.json");
+  const { products } = require("../catalog/" + manifest.file);
+  const frame = products.find(p => p.code === "22684.4.11");
+  const key = products.find(p => p.code === "22751.2.89");
+  const relay = products.find(p => p.code === "03992");
+  const dom = stand.makeDom({ selects: ["postFrameSelect"] });
+  const ctx = makeBuilderCtx([frame, key, relay], dom);
+  const mechanismIds = [key.id, key.id, key.id, relay.id];
+  ctx.state = {
+    products: [frame, key, relay],
+    builder: { slots: EPBuilderSlots.fromPost({ mechanismIds }, () => false), target: { mode: "add" }, editingPlacedId: null }
+  };
+  dom.$("postFrameSelect").dataset.preferredFrameId = String(frame.id);
+  dom.$("postSlotCount").value = "4";
+  stand.run(["frameOptions", "builderCapacity", "renderBuilder"], ctx)();
+
+  assert.deepEqual(Array.from(ctx.builderCtx.mechs, item => item.code), [key.code]);
+  assert.deepEqual(Array.from(ctx.state.builder.slots, slot => slot.id), mechanismIds);
+});
+
 /* --- 2. supplierSpecData: датчик в своде поставщику, раздел «Механизмы и клавиши», количество по проекту --- */
 const realDeps = sensorPlan => {
   const findBoxNull = () => null;

@@ -967,7 +967,12 @@ function renderBuilder(){
   /* К12 ч.3: цвет механизмов комнаты сужает начинку ОТДЕЛЬНО — бесцветные видны всегда (EPMechColor.filter,
      §7.1). К EPMechColor обращаемся только при заданном цвете, чтобы окна без него его не требовали. */
   const roomMechColor=state.builder.restrictInnardsColor?((builderFilterRoom()||{}).mechColor||null):null;
-  const catalogMechs=(roomMechColor?EPMechColor.filter(colorFiltered,roomMechColor,{colorOf:EPMechColor.colorOf,keyOf:EPCatalog.facingColorKey}):colorFiltered).filter(m=>!EPThermoSensor.isSensorMechanism(m));
+  const byMechanismColor=roomMechColor
+    ?EPMechColor.filter(colorFiltered,roomMechColor,{colorOf:EPMechColor.colorOf,keyOf:EPCatalog.facingColorKey})
+    :colorFiltered;
+  /* 03992 относится к группе света. Исключаем его из выбора в прорезь,
+     сохраняя ранее записанный слот до ручного исправления поста. */
+  const catalogMechs=byMechanismColor.filter(m=>m.code!=="03992"&&!EPThermoSensor.isSensorMechanism(m));
   const innardsColor=roomMechColor||(state.builder.restrictInnardsColor?EPRoom.roomFrameFacing(builderFilterRoom(),"frameColor",frameFacingList("frameColor")):null);
   /* Подпись галочки: с цветом механизмов, если задан у комнаты (решение владельца 31.10), иначе прежняя. */
   /* Подпись НЕ зависит от галочки (решение владельца 01.11): задан цвет механизмов у комнаты — всегда
