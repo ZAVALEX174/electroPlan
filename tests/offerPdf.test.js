@@ -1,9 +1,9 @@
 /* Автотесты коммерческого предложения (js/offerPdf.js).
    Модуль чистый (как installSheet.js): на вход готовая смета est + форматтеры, на выход строка
-   полного HTML-документа — браузер поднимать не нужно. Здесь проверяем только автопечать окна:
-   она ждёт загрузки иллюстраций постов (тянутся с vimar.ru) и печатает ровно один раз. */
+   полного HTML-документа. Печать запускает кнопка, а иллюстрации успевают загрузиться. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { runInNewContext } = require("node:vm");
 const { buildHtml } = require("../js/offerPdf.js");
 const EPEstimate = require("../js/estimate.js");
 
@@ -31,16 +31,40 @@ test("КП собирается в полный HTML-документ со сп�
   assert.match(html, /55 €/, "итог отформатирован money()");
 });
 
-test("автопечать ждёт загрузки картинок и печатает ровно один раз", () => {
+test("просмотр КП не печатает, а кнопка ждёт иллюстрации и допускает повторную печать", () => {
   const html = buildHtml(est, deps);
-  /* печать по готовности картинок, а не по прежнему setTimeout(...,500): иллюстрации раскладки
-     постов тянутся с vimar.ru и могли не успеть → сборка уезжала в PDF недогруженной */
-  assert.match(html, /document\.images/, "печать привязана к загрузке изображений");
-  assert.match(html, /addEventListener\("load"/, "ждём событие load незагруженных картинок");
-  assert.match(html, /addEventListener\("error"/, "битая картинка (error) тоже снимает ожидание");
-  assert.match(html, /if\(done\)return;done=true/, "флаг done — печать ровно один раз");
-  assert.match(html, /setTimeout\(pr,4000\)/, "предохранитель: печать не позже 4000 мс");
-  assert.ok(!/setTimeout\(\(\)=>window\.print\(\),500\)/.test(html), "прежней печати по таймеру больше нет");
+  assert.match(html, /<button id="offerPrint" type="button">Сохранить в PDF<\/button>/);
+  const button = new EventTarget();
+  const images = [new EventTarget(), new EventTarget()];
+  const click = () => button.dispatchEvent(new Event("click"));
+  const timers = new Set();
+  let prints = 0;
+  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+    document: { images, getElementById: id => id === "offerPrint" ? button : null },
+    window: { print: () => prints++ },
+    AbortController,
+    setTimeout: callback => (timers.add(callback), callback),
+    clearTimeout: callback => timers.delete(callback)
+  });
+  assert.equal(prints, 0);
+  assert.equal(timers.size, 0);
+  click();
+  click();
+  assert.equal(timers.size, 1);
+  images[0].complete = true;
+  images[0].dispatchEvent(new Event("load"));
+  assert.equal(prints, 0);
+  images[1].complete = true;
+  images[1].dispatchEvent(new Event("error"));
+  assert.equal(prints, 1);
+  assert.equal(timers.size, 0);
+  click();
+  assert.equal(prints, 2);
+  images[1].complete = false;
+  click();
+  [...timers][0]();
+  images[1].dispatchEvent(new Event("load"));
+  assert.equal(prints, 3);
 });
 
 /* Контракт вставки плана: КП печатает готовую секцию «план с бирками» (EPPlanLabels) и ставит

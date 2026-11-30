@@ -115,17 +115,40 @@ function signatureBlockHtml(signature, stamp, developer, esc, docImages) {
   return `<div class="signature"><div class="sign-col">${only}</div></div>`;
 }
 
-/* Автопечать окна КП: печатаем НЕ по таймеру, а когда догрузятся картинки (иллюстрации постов
-   тянутся с vimar.ru и за прежние 500 мс могли не успеть — сборка уезжала в PDF недогруженной).
-   Все <img> уже complete → печать сразу; иначе ждём load/error каждой незагруженной и печатаем на
-   нуле счётчика. Сверху предохранитель 4000 мс, чтобы одна битая картинка не подвесила печать
-   навсегда. Флаг done — печать ровно один раз. Инлайн-скрипт: в окне печати наших модулей нет. */
-const printScript = `<script>(function(){var done=false;function pr(){if(done)return;done=true;window.print();}`
-  + `var imgs=[].slice.call(document.images),pending=0;`
-  + `imgs.forEach(function(img){if(img.complete)return;pending++;`
-  + `function tick(){if(--pending===0)pr();}`
-  + `img.addEventListener("load",tick);img.addEventListener("error",tick);});`
-  + `if(pending===0)pr();setTimeout(pr,4000);})();<\/script>`;
+/* КП открывается для просмотра. После нажатия даём иллюстрациям время догрузиться,
+   затем открываем диалог Chrome. Скрипт исполняется в окне самого документа. */
+function bindOfferPrint() {
+  const button = document.getElementById("offerPrint");
+  button.addEventListener("click", () => {
+    if (button.disabled) return;
+    const pending = Array.from(document.images).filter(image => !image.complete);
+    if (!pending.length) {
+      window.print();
+      return;
+    }
+
+    button.disabled = true;
+    const listeners = new AbortController();
+    let remaining = pending.length;
+    function print() {
+      clearTimeout(timeout);
+      listeners.abort();
+      button.disabled = false;
+      window.print();
+    }
+    function imageFinished() {
+      if (--remaining === 0) print();
+    }
+    const timeout = setTimeout(print, 4000);
+    for (const image of pending) {
+      const options = { once: true, signal: listeners.signal };
+      image.addEventListener("load", imageFinished, options);
+      image.addEventListener("error", imageFinished, options);
+    }
+  });
+}
+
+const printScript = `<script>(${bindOfferPrint.toString()})();</script>`;
 
 /* est   — результат EPEstimate.build (groups, equipment, discount, vat, total, …)
    deps  — { money(n), esc(s), displayCurrency(), effectiveRate(settings), settings, options,
@@ -395,7 +418,7 @@ function compose(est, deps) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Коммерческое предложение</title><style>
   @page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;color:#172b3f;font-size:12px}h1{font-size:24px;color:#1675c8;margin:0 0 4px}.sub{color:#687f94;margin-bottom:24px}.meta{display:flex;justify-content:space-between;margin-bottom:20px}.box{padding:12px;background:#edf6ff;border-radius:10px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:9px;border-bottom:1px solid #d8e6f2;text-align:left}th{background:#e8f4ff;color:#185d96}.right{text-align:right}.totals{width:340px;margin:22px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:7px}.grand{font-size:16px;font-weight:bold;color:white;background:#1675c8;border-radius:8px}.footer{margin-top:35px;color:#687f94;font-size:10px}.priceless{width:340px;margin:8px 0 0 auto;color:#9b3f2b;font-size:11px;font-weight:bold;line-height:1.3;-webkit-print-color-adjust:exact;print-color-adjust:exact}.terms{margin-top:28px;padding-top:12px;border-top:1px solid #d8e6f2;color:#4a5b6c;font-size:11px;line-height:1.45}.signature{margin-top:34px;page-break-inside:avoid}.sign-col{display:inline-block;text-align:center}.sign-name{margin-top:8px;font-size:11px;color:#4a5b6c;position:relative;z-index:1}.sign-stack{position:relative;display:inline-block;padding:22px 34px}.sign-stack>img{position:relative;z-index:1}.sign-stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;mix-blend-mode:multiply;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sign-stamp>img{display:block}.section-title{font-size:16px;color:#185d96;margin:26px 0 4px}.layout td.pl-num{font-weight:bold;color:#185d96;text-align:center}.layout td.pl-illus{text-align:center}.layout td.pl-illus>img{max-height:56px;max-width:96px;object-fit:contain}.pl-frame-status{margin-top:5px;color:#9b3f2b;font-size:10px;font-weight:bold;line-height:1.25}.disc-mark{color:#9b3f2b;font-size:10px;font-weight:normal;white-space:nowrap}.pl-disc{color:#9b3f2b;font-size:9px;font-weight:normal;margin-top:2px}.req-block{margin-top:10px}.req-title{font-weight:bold;color:#185d96;margin-bottom:2px}@media print{button{display:none}}</style></head><body>
   <h1>Коммерческое предложение</h1><div class="sub">Проект электрики и комплектация электроустановочных изделий</div>
-  <div class="meta"><div class="box">${logoImg}${headerRows}</div><button onclick="window.print()">Сохранить в PDF</button></div>
+  <div class="meta"><div class="box">${logoImg}${headerRows}</div><button id="offerPrint" type="button">Сохранить в PDF</button></div>
   ${planSection}
   ${layoutSection}
   ${frameWarnings}
