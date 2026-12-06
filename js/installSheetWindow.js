@@ -64,6 +64,9 @@ function create(deps) {
       input.checked = !!o[key];
       input.disabled = (key === "plan" || key === "supplier") && target === "post";
     });
+    const layout = $("installSheetPlanLayout");
+    $("installSheetPlanLayoutField").hidden = target === "post";
+    layout.disabled = target === "post" || !o.plan;
     highlight();
   }
 
@@ -139,7 +142,12 @@ function create(deps) {
   });
   /* «Открыть лист» печатает текущий выбор проекта/поста по текущим галочкам. Печать читает галочки
      сама (readOptions в docs/postBuilder), поэтому сюда их не передаём — одна точка (§7.1). */
-  $("installSheetWindowOpen").onclick = () => { const fn = printFn; close(); if (fn) fn(); };
+  $("installSheetWindowOpen").onclick = () => {
+    const fn = printFn;
+    const fragments = $("installSheetPlanLayout");
+    close();
+    if (fn) fn(fragments.disabled ? 0 : Number(fragments.value));
+  };
 
   return { open, close, isOpen };
 }

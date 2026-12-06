@@ -183,6 +183,8 @@ function makeWindow(initialOptions, prefsStore) {
     installSheetWindowModal: node({}),
     installSheetWindowClose: node({}),
     installSheetWindowOpen: node({}),
+    installSheetPlanLayoutField: node({}),
+    installSheetPlanLayout: node({ value: "0" }),
     installSheetPlanHint: node({ hidden: true })
   };
   const presetBtns = [
@@ -227,11 +229,12 @@ test("C: готовый набор применяется к проекту", ()
 
 test("C: «Открыть лист» печатает текущий выбор и закрывает окно", () => {
   const w = makeWindow(EPInstallSheetOptions.preset("client"));
-  let printed = 0;
-  w.win.open({ target: "project", print: () => { printed++; } });
+  let printed;
+  w.win.open({ target: "project", print: count => { printed = count; } });
+  w.nodes.installSheetPlanLayout.value = "4";
   assert.ok(w.nodes.installSheetWindowModal.classList.contains("open"), "окно открылось");
   w.nodes.installSheetWindowOpen.onclick();
-  assert.equal(printed, 1, "печать запущена");
+  assert.equal(printed, 4, "выбраны четыре фрагмента");
   assert.ok(!w.nodes.installSheetWindowModal.classList.contains("open"), "окно закрылось");
 });
 

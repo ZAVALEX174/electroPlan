@@ -834,6 +834,15 @@
       <div class="offer-presets offer-presets-custom" id="installSheetCustomPresets"></div>
       <small class="hint-line">Свои наборы (до 3) сохраняются в браузере и доступны в любом проекте. Кнопка «↻» перезаписывает набор текущими галочками. Активный набор подсвечен.</small>
       <div id="installSheetOptionsFields"></div>
+      <div id="installSheetPlanLayoutField" style="margin-top:8px">
+        <label class="field">План на A4
+          <select id="installSheetPlanLayout">
+            <option value="0">Только общий вид</option>
+            <option value="2">Общий вид и 2 фрагмента</option>
+            <option value="4">Общий вид и 4 фрагмента</option>
+          </select>
+        </label>
+      </div>
       <small class="hint-line" id="installSheetPlanHint" hidden>«План с номерами» и «Сводная спецификация» — только в листе на весь проект; для листа одного поста из окна они недоступны.</small>
     </div>
     <div class="modal-footer">
@@ -923,7 +932,7 @@
 <!-- Окно выбора состава листа монтажника (К11-3в): модалка #installSheetWindowModal — галочки, готовые
      наборы и свои слоты. Своя у листа, не общая с КП. Грузится ДО app.js, который поднимает её
      EPInstallSheetWindow.create(...) и даёт открывалку кнопкам «Лист монтажника» (шапка и окно поста). -->
-<script src="js/installSheetWindow.js?v=20261028.2"></script>
+<script src="js/installSheetWindow.js?v=20261206.1"></script>
 <script src="js/docRequisites.js?v=20261106.1"></script>
 <script src="js/estimate.js?v=20261107.1"></script>
 <!-- Блок денежных итогов + оговорка о неполноте — ОДНА вёрстка на КП и экспликацию (§7.1, владелец 05.11
@@ -955,7 +964,8 @@
 <script src="js/explodedView.js?v=20261113.1"></script>
 <script src="js/planRotate.js?v=20261004.2"></script>
 <script src="js/planUnderlay.js?v=20261205.1"></script>
-<script src="js/planLabels.js?v=20261205.1"></script>
+<script src="js/planLabels.js?v=20261206.1"></script>
+<script src="js/installPlan.js?v=20261206.1"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
@@ -1007,7 +1017,7 @@
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
-<script src="js/docs.js?v=20261205.1"></script>
+<script src="js/docs.js?v=20261206.1"></script>
 <!-- Ввод на холсте (клики, перенос объектов, панорама, зум колесом): trackDrag, makeDraggable,
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него

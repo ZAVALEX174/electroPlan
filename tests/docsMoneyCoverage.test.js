@@ -200,7 +200,7 @@ function projectSheetHtml(lightingPlan) {
     buildPostSheet: p => ({ number: p.number, room: "", standardLabel: "", frameName: "", frameCode: "",
       color: "", height: "", purpose: "", modules: [], moduleGroups: null, fittings: [],
       assembledImageHtml: "", explodedViewHtml: "", german: null }),
-    planBlockHtml: () => "", supplierSpecHtml: () => "",
+    planLabelsSpec: () => null, EPPlanLabels: {}, EPInstallPlan: { buildHtml: () => "" }, supplierSpecHtml: () => "",
     docHeader: () => ({ project: "П", developer: "Р", date: "Д" }),
     companyLogo: () => "", esc,
     installSheetOptions: () => EPInstallSheetOptions.migrate({}),   /* К11-3в: галочки листа accessor'ом */
@@ -240,7 +240,7 @@ test("К11-3б: лист монтажника на проект отдаёт г�
     buildPostSheet: p => ({ number: p.number, room: "", standardLabel: "", frameName: "", frameCode: "",
       color: "", height: "", purpose: "", modules: [], moduleGroups: null, fittings: [],
       assembledImageHtml: "", assembledLargeHtml: "", explodedViewHtml: "", german: null }),
-    planBlockHtml: () => "", supplierSpecHtml: () => "",
+    planLabelsSpec: () => null, EPPlanLabels: {}, EPInstallPlan: { buildHtml: () => "" }, supplierSpecHtml: () => "",
     docHeader: () => ({ project: "П", developer: "Р", date: "Д" }),
     companyLogo: () => "", esc,
     /* К11-3в: галочки листа теперь приходят accessor'ом installSheetOptions() (поле проекта → migrate без поля). */

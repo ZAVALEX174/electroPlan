@@ -330,9 +330,9 @@ function layout(spec) {
   };
 }
 
-function buildHtml(spec, deps) {
+function buildHtml(spec, deps, preparedLayout) {
   const esc = (deps && deps.esc) || (v => String(v == null ? "" : v));
-  const L = layout(spec);
+  const L = preparedLayout || layout(spec);
   if (!L) return "";
   const s = spec || {};
   const title = s.title != null && String(s.title).trim() !== "" ? String(s.title) : "Расположение постов на плане";
@@ -411,12 +411,19 @@ function buildHtml(spec, deps) {
      (как у бирок) её не сдвинуть. Пустое имя не печатаем — контур говорит сам за себя. */
   const names = L.rooms
     .filter(r => r.label && String(r.name).trim() !== "")
-    .map(r =>
-      `<div style="position:absolute;left:${f(r.label.left)}%;top:${f(r.label.top)}%;`
-      + `transform:translate(-50%,-50%);font:700 10px/1.2 Arial,sans-serif;color:#14395c;`
-      + `background:rgba(255,255,255,.82);padding:1px 5px;border-radius:4px;white-space:nowrap;`
-      + `-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(r.name)}</div>`
-    ).join("");
+    .map(r => {
+      const left = r.label.left;
+      // У края фрагмента направляем подпись внутрь кадра.
+      const shift = s.clipFrame ? -Math.min(50, Math.max(left, 0) * 2.5)
+        - Math.min(50, Math.max(left - 80, 0) * 2.5) : -50;
+      const limit = s.clipFrame ? "max-width:40%;overflow:hidden;text-overflow:ellipsis;" : "";
+      const top = s.clipFrame ? `clamp(7px,${f(r.label.top)}%,calc(100% - 7px))` : `${f(r.label.top)}%`;
+      return `<div style="position:absolute;left:${f(left)}%;top:${top};`
+        + `transform:translate(${shift}%,-50%);font:700 10px/1.2 Arial,sans-serif;color:#14395c;`
+        + `background:rgba(255,255,255,.82);padding:1px 5px;border-radius:4px;white-space:nowrap;`
+        + limit
+        + `-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(r.name)}</div>`;
+    }).join("");
 
   /* object-fit:fill у картинки НЕ случайность: прямоугольник ей уже посчитан по пропорции
      (тот же леттербокс, что на экране), второй contain внутри него сжал бы её ещё раз и
@@ -442,10 +449,12 @@ function buildHtml(spec, deps) {
     + `<div style="position:relative;height:0;padding-top:${f(L.aspectPct)}%">`
     + `<div style="position:absolute;inset:0;border:1px solid #d8e6f2;border-radius:8px;background:#fff;`
     + `-webkit-print-color-adjust:exact;print-color-adjust:exact"></div>`
+    + (s.clipFrame ? '<div style="position:absolute;inset:0;overflow:clip;contain:strict">' : "")
     + image
     + contours
     + links
     + names
+    + (s.clipFrame ? "</div>" : "")
     + badges
     + captions
     + `</div></div>`

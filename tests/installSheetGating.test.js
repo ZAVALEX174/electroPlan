@@ -68,7 +68,7 @@ function projectRun() {
     installSheetOptions: () => CLIENT,
     buildPostSheet: (p, light, options) => { rec.bps = options; return stubSheet(); },
     lightingHtml: lightingStub(rec),
-    planBlockHtml: () => "", supplierSpecHtml: (o, l, options) => { rec.ssh = options; return ""; },
+    planLabelsSpec: () => null, EPPlanLabels: {}, EPInstallPlan: { buildHtml: () => "" }, supplierSpecHtml: (o, l, options) => { rec.ssh = options; return ""; },
     docHeader: () => ({ project: "П", developer: "Р", date: "Д" }),
     companyLogo: () => "", esc,
     EPInstallSheet, EPInstallSheetOptions, EP_DATA: { settings: { assemblyView: "exploded" } }
