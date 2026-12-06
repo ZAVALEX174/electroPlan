@@ -30,6 +30,7 @@ const state={
      gridStep  — шаг сетки, px: влияет и на привязку, и на фоновую сетку холста. */
   orthoMode:true,snapGrid:true,gridStep:EPConfig.gridDefault,
   planVisibility:"show",   /* видимость подложки: show | dim | hide (Этап 1) */
+  planBox:null,
   planRotation:0,          /* угол поворота подложки, градусы [0,360) (Б3, ч.1): вращается только фон */
   /* ВИД-подход к повороту всего плана (Б3, ч.2а): мировые координаты стен/комнат/постов/разметки
      НЕ меняются никогда — вращается только ВИД холста. worldAngle — скаляр угла мира, градусы
@@ -853,9 +854,8 @@ const ANNOT_STYLE={
   "Railing":{color:"#a9702f",ru:"Ограждения"},
   "Dimension":{color:"#9aa7b4",ru:"Размеры",hidden:true}
 };
-function mapBoxToCanvas(box,natW,natH,cw,ch){
-  const disp=Math.min(cw/natW,ch/natH),dispW=natW*disp,dispH=natH*disp,offX=(cw-dispW)/2,offY=(ch-dispH)/2;
-  return {x:offX+box[0]/natW*dispW,y:offY+box[1]/natH*dispH,w:(box[2]-box[0])/natW*dispW,h:(box[3]-box[1])/natH*dispH};
+function underlayBox(){
+  return state.planBox||EPPlanUnderlay.resolve(null,canvas.clientWidth,canvas.clientHeight);
 }
 function clearAnnotations(){
   const svg=$("detectSvg");if(svg)svg.innerHTML="";
@@ -867,14 +867,17 @@ function renderAnnotations(){
   const svg=$("detectSvg");if(!svg)return;svg.innerHTML="";
   if(!state.detections||!state.detections.list.length)return;
   const {list,natW,natH}=state.detections;
-  const cw=canvas.clientWidth,ch=canvas.clientHeight,counts={};
+  const image=EPPlanUnderlay.contain(underlayBox(),natW,natH),counts={};
   list.forEach(d=>{
     const st=ANNOT_STYLE[d.name]||{color:"#20b040"};
     counts[d.name]=(counts[d.name]||0)+1;
     if(st.hidden)return;
-    const m=mapBoxToCanvas(d.box,natW,natH,cw,ch);
+    const [x1,y1,x2,y2]=d.box;
     const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
-    r.setAttribute("x",m.x);r.setAttribute("y",m.y);r.setAttribute("width",Math.max(1,m.w));r.setAttribute("height",Math.max(1,m.h));
+    r.setAttribute("x",image.x+x1/natW*image.width);
+    r.setAttribute("y",image.y+y1/natH*image.height);
+    r.setAttribute("width",Math.max(1,(x2-x1)/natW*image.width));
+    r.setAttribute("height",Math.max(1,(y2-y1)/natH*image.height));
     r.setAttribute("class","detect-box");r.setAttribute("stroke",st.color);r.setAttribute("fill",st.color);
     svg.appendChild(r);
   });
@@ -2667,17 +2670,18 @@ function applyPlanVisibility(){
 /* ---- Поворот подложки (Б3, ч.1): вращается ТОЛЬКО #planImage; стены/комнаты/посты живут в
    мировых координатах и не трогаются. Готовую CSS-трансформацию (rotate+вписывающий scale) считает
    чистый EPPlanRotate — ОДНО правило на экран и на документ (planLabels.js зовёт тот же расчёт).
-   Вокруг чего вращаем: #planImage растянут inset:0 на весь мировой бокс холста, object-fit:contain
-   центрирует картинку в нём, transform-origin по умолчанию = центр элемента = центр бокса = центр
-   вписанной подложки. Бокс берём ЖИВОЙ (clientWidth/Height, без CSS-зума applyView — тот масштабирует
-   весь холст разом), поэтому вызываем это и на resize окна: при смене пропорций бокса меняется
-   вписывающий scale, иначе на 90° подложку обрезало бы окном. ---- */
+   object-fit:contain вписывает картинку в сохранённый бокс. Поворот чертежа происходит вокруг
+   центра этого бокса, а зум и панорама холста применяются ко всем слоям одновременно. ---- */
 function applyPlanRotation(){
   const img=$("planImage");if(!img)return;
   /* нормализуем в самом state: ↺/↻ и восстановление кладут уже нормализованное, но страховка
      от битого значения держит state.planRotation всегда числом в [0,360) */
   const a=EPPlanRotate.normalizeAngle(state.planRotation);state.planRotation=a==null?0:a;
-  img.style.transform=EPPlanRotate.cssTransform(state.planRotation,img.naturalWidth,img.naturalHeight,canvas.clientWidth,canvas.clientHeight);
+  const box=state.planBox;
+  for(const [css,field] of [["left","x"],["top","y"],["width","width"],["height","height"]]){
+    img.style[css]=box?`${box[field]}px`:"";
+  }
+  img.style.transform=EPPlanRotate.cssTransform(state.planRotation,img.naturalWidth,img.naturalHeight,box?.width??canvas.clientWidth,box?.height??canvas.clientHeight);
   syncRotationUi();
 }
 /* Поле угла отражает УГОЛ ТЕКУЩЕГО РЕЖИМА (чертёж → planRotation, весь план → worldAngle). Не
@@ -2697,6 +2701,8 @@ function syncRotationUi(){
    (там — под свой режим), правило одно: без плана управлять нечем. */
 function updatePlanUi(){
   const loaded=!!state.planLoaded;
+  const image=$("planImage");
+  planUnderlayControls.sync(loaded?state.planBox:null,image?.naturalWidth,image?.naturalHeight);
   ["autoTraceBtn","detectRoomsBtn","detectRoomsMlBtn","annotateBtn"].forEach(id=>{$(id).disabled=!loaded});
   $("planStatusDot").classList.toggle("ready",loaded);
   const clear=$("clearPlanBtn");if(clear)clear.hidden=!loaded;
@@ -2738,7 +2744,7 @@ function planLostDuringOp(token){
 function clearPlan(){
   const img=$("planImage");if(img)img.removeAttribute("src");
   bumpPlanToken();   /* подложка сменилась — идущие распознавания должны прекратиться */
-  state.planLoaded=false;state.planLabel="";state.planVisibility="show";state.planRotation=0;
+  state.planLoaded=false;state.planLabel="";state.planVisibility="show";state.planRotation=0;state.planBox=null;
   clearAnnotations();
   updatePlanUi();applyPlanVisibility();applyPlanRotation();
   persistProject();
@@ -2836,6 +2842,7 @@ function projectSnapshot(){
        Старый проект без поля откроется с 0 (restoreProject), поворот — чисто визуальный,
        координаты объектов он не трогает, смету не меняет. */
     planRotation:state.planRotation,
+    planBox:state.planLoaded?state.planBox||undefined:undefined,
     /* угол поворота ВСЕГО плана и режим органов поворота (Б3, ч.2а) — часть проекта. worldAngle
        вращает лишь ВИД: координаты нарисованного не трогает (инвариант части 1 верен и для него),
        в КП план выйдет повёрнутым. Старый проект без полей → worldAngle 0, rotateTarget "image". */
@@ -2980,12 +2987,21 @@ function applyPlanUnderlay(plan){
      (Б4 п.4). planVisibility тоже отсюда — её откат («Убрать план» → undo) живёт только здесь. */
   state.planLabel=plan.planLabel||"";
   state.planVisibility=plan.planVisibility||"show";
-  if(EPHistory.planFp(targetSrc)===EPHistory.planFp(curSrc)){updatePlanUi();applyPlanVisibility();return}   /* растр тот же — img.src/bumpPlanToken не трогаем (лишняя перезагрузка и мигание) */
+  state.planBox=targetSrc?EPPlanUnderlay.resolve(plan.planBox,canvas.clientWidth,canvas.clientHeight):null;
+  if(EPHistory.planFp(targetSrc)===EPHistory.planFp(curSrc)){
+    updatePlanUi();applyPlanVisibility();
+    if(state.detections)renderAnnotations();
+    return;
+  }
+  if(state.detections)clearAnnotations();
   bumpPlanToken();
   if(targetSrc){
     state.planLoaded=true;
     const token=state.planToken;
-    img.onload=()=>{img.onload=null;img.onerror=null;if(state.planToken===token)applyPlanRotation()};
+    img.onload=()=>{
+      img.onload=null;img.onerror=null;
+      if(state.planToken===token){applyPlanRotation();updatePlanUi()}
+    };
     img.onerror=()=>{img.onload=null;img.onerror=null};
     img.src=targetSrc;
   }else{
@@ -3202,6 +3218,8 @@ async function restoreProject(){
   EP_DATA.settings.packMultiple=!!p.packMultiple;
   syncPackMultiple();
   syncOfferOptions();
+  const wasLoaded=state.planLoaded;
+  state.planLoaded=false;state.planBox=null;
   if(p.plan){
     await new Promise(done=>{
       const img=$("planImage");
@@ -3211,8 +3229,13 @@ async function restoreProject(){
     });
     if($("planImage").naturalWidth){
       state.planLoaded=true;
-      updatePlanUi();
+      state.planBox=EPPlanUnderlay.resolve(p.planBox,canvas.clientWidth,canvas.clientHeight);
     }
+    updatePlanUi();
+  }else if(wasLoaded){
+    $("planImage").removeAttribute("src");
+    clearAnnotations();
+    updatePlanUi();
   }
   if(state.planLoaded||state.devices.length||state.posts.length||state.rooms.length||state.walls.length)markCanvasUsed();
   return p;
@@ -3781,9 +3804,8 @@ function autoTracePlan(){
       const mergedV=EPPlanTrace.mergeSegments(EPPlanTrace.runsAlongCols(vCand,w,h,minRun,gap),"v").filter(s=>s.y2-s.y1>=minRun);
 
       // этап 1: привязка к фактически отображаемому плану (object-fit:contain — единый масштаб + смещение)
-      const iw=image.naturalWidth,ih=image.naturalHeight,cw=canvas.clientWidth,ch=canvas.clientHeight;
-      const disp=Math.min(cw/iw,ch/ih),dispW=iw*disp,dispH=ih*disp,offX=(cw-dispW)/2,offY=(ch-dispH)/2;
-      const CX=ax=>offX+(ax/w)*dispW,CY=ay=>offY+(ay/h)*dispH;
+      const rect=EPPlanUnderlay.contain(underlayBox(),image.naturalWidth,image.naturalHeight);
+      const CX=ax=>rect.x+(ax/w)*rect.width,CY=ay=>rect.y+(ay/h)*rect.height;
 
       state.autoWalls=[
         ...mergedH.slice(0,260).map(s=>makeWall({x:CX(s.x1),y:CY(s.y)},{x:CX(s.x2),y:CY(s.y)},true)),
@@ -3956,7 +3978,10 @@ $("zoomReset").onclick=()=>zoomBy(1/state.scale,viewportCenter());
    без подложки — иначе пустой лист «вписывался» бы вместо реального содержимого. */
 function fitContentPoints(){
   const pts=[];
-  if(state.planLoaded)pts.push({x:0,y:0},{x:canvas.clientWidth,y:canvas.clientHeight});
+  if(state.planLoaded){
+    const box=underlayBox();
+    pts.push({x:box.x,y:box.y},{x:box.x+box.width,y:box.y+box.height});
+  }
   allWalls().forEach(w=>pts.push(w.a,w.b));
   [...state.devices,...state.posts].forEach(o=>pts.push({x:o.x,y:o.y},{x:o.x+24,y:o.y+24}));
   state.rooms.forEach(r=>{
@@ -4009,6 +4034,7 @@ function applyImportedPlan(file,result){
       img.onload=null;img.onerror=null;
       bumpPlanToken();   /* новый чертёж — то же поколение, что и сброс: гонки прерываются */
       state.planLoaded=true;state.planLabel=file.name;
+      state.planBox=EPPlanUnderlay.resolve(state.planBox,canvas.clientWidth,canvas.clientHeight);
       updatePlanUi();clearAnnotations();
       /* новый чертёж показываем целиком, иначе после «скрыть» пользователь увидит пустоту */
       state.planVisibility="show";applyPlanVisibility();
@@ -4561,6 +4587,16 @@ const {syncPackMultiple}=EPPackMultiple.attach({$,EP_DATA,scheduleSave,renderSum
    чтобы второй копии правил не завелось. */
 EPClientBook.attach({$,EP_DATA,EPPrefs,applyTerms,esc,
   fillCustomer:src=>fillReqBlock("customer",EPDocRequisites.CUSTOMER_FIELDS,src)});
+
+const planUnderlayControls=EPPlanUnderlay.attach({$,apply:box=>{
+  if(!state.planLoaded)return;
+  state.planBox=box;
+  const image=$("planImage");
+  planUnderlayControls.sync(box,image.naturalWidth,image.naturalHeight);
+  applyPlanRotation();
+  renderAnnotations();
+  persistProject();
+}});
 
 init().catch(e=>reportFailure("Инициализация не завершилась:",e));
 })();

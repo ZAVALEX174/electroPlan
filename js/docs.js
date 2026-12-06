@@ -189,7 +189,9 @@ function planLabelsSpec(){
   if(showImg){
     spec.imageUrl=planImageForDoc(img);
     spec.natW=img.naturalWidth;spec.natH=img.naturalHeight;
-    spec.canvasW=canvas.clientWidth;spec.canvasH=canvas.clientHeight;
+    const box=state.planBox;
+    spec.canvasW=box?.width??canvas.clientWidth;spec.canvasH=box?.height??canvas.clientHeight;
+    if(box){spec.canvasX=box.x;spec.canvasY=box.y}
     /* угол поворота подложки (Б3, ч.1): документ обязан показать чертёж повёрнутым так же, как на
        экране, а контуры/бирки — на тех же местах (§7.1). Поворот считает тот же EPPlanRotate, что и
        холст, — вторую копию правила не заводим. */

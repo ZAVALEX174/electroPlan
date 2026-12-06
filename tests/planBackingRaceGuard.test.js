@@ -29,7 +29,7 @@ function makeCtx(state, extra) {
     console: { error() {} },
     /* Левая панель (Редизайн, ч.4): updatePlanUi зовёт её для статуса/автосворачивания секции —
        поведение секции тут не предмет, заглушка-пустышка (как applyPlanVisibility в соседних стендах). */
-    leftPanel: { syncPlanSection() {}, primePlanSection() {} }
+    planUnderlayControls: { sync() {} }, leftPanel: { syncPlanSection() {}, primePlanSection() {} }
   }, extra);
   return { ctx, dom, img, calls };
 }
@@ -52,7 +52,7 @@ test("detectRoomsML: сброс подложки во время await НЕ те
     mapPolygon: p => p
   };
   const { ctx, dom } = makeCtx(state, { EPFloorplanML });
-  await stand.run(["planUnchanged", "updatePlanUi", "planLostDuringOp", "detectRoomsML"], ctx)();
+  await stand.run(["planUnchanged", "updatePlanUi", "planLostDuringOp", "mapUnderlayPolygon", "detectRoomsML"], ctx)();
 
   assert.equal(state.rooms, rooms, "ссылка на массив комнат не подменялась (фильтр авто-комнат не выполнялся)");
   assert.equal(state.rooms.length, 2, "обе авто-комнаты на месте");
@@ -83,7 +83,7 @@ test("detectRoomsML: при неизменной подложке операци
     updateStatus: () => {}
   };
   const { ctx } = makeCtx(state, extra);
-  await stand.run(["planUnchanged", "updatePlanUi", "planLostDuringOp", "detectRoomsML"], ctx)();
+  await stand.run(["planUnchanged", "updatePlanUi", "planLostDuringOp", "mapUnderlayPolygon", "detectRoomsML"], ctx)();
 
   /* авто-комнаты снесены и построены заново из res.rooms — путь не заблокирован предикатом */
   assert.equal(state.rooms.length, 1, "старые авто-комнаты удалены, построена одна новая");

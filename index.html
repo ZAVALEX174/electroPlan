@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261122.1">
+  <link rel="stylesheet" href="css/styles.css?v=20261205.1">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -204,6 +204,18 @@
             </label>
             <small class="hint-line" id="rotateModeHint">Поворачивается только чертёж-фон. Стены, комнаты и посты остаются на месте</small>
           </div>
+          <details class="underlay-controls" id="planUnderlayControls" hidden>
+            <summary>Подогнать подложку</summary>
+            <form id="planUnderlayForm">
+              <div class="underlay-fields">
+                <label for="planUnderlayX">Сдвиг X, px<input id="planUnderlayX" type="text" inputmode="decimal" autocomplete="off"></label>
+                <label for="planUnderlayY">Сдвиг Y, px<input id="planUnderlayY" type="text" inputmode="decimal" autocomplete="off"></label>
+                <label for="planUnderlayWidth">Ширина картинки, px<input id="planUnderlayWidth" type="text" inputmode="decimal" autocomplete="off"></label>
+              </div>
+              <small id="planUnderlayError" class="underlay-error hint-line" role="alert" hidden>Проверьте значения. Ширина и высота должны быть от 1 до 100 000 px.</small>
+              <button class="btn full" type="submit">Применить</button>
+            </form>
+          </details>
         </div>
         </div>
       </details>
@@ -942,7 +954,8 @@
 <script src="js/postImage.js?v=20261112.1"></script>
 <script src="js/explodedView.js?v=20261113.1"></script>
 <script src="js/planRotate.js?v=20261004.2"></script>
-<script src="js/planLabels.js?v=20261026.1"></script>
+<script src="js/planUnderlay.js?v=20261205.1"></script>
+<script src="js/planLabels.js?v=20261205.1"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
@@ -994,7 +1007,7 @@
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
-<script src="js/docs.js?v=20261112.1"></script>
+<script src="js/docs.js?v=20261205.1"></script>
 <!-- Ввод на холсте (клики, перенос объектов, панорама, зум колесом): trackDrag, makeDraggable,
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
@@ -1004,8 +1017,8 @@
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
      EPRoomDetect.attach(ctx) ДО EPCanvasInput.attach (тот берёт из него addRoomLinePoint). -->
-<script src="js/roomDetect.js?v=20261030.1"></script>
-<script src="js/history.js?v=20261005.2"></script>
+<script src="js/roomDetect.js?v=20261205.1"></script>
+<script src="js/history.js?v=20261205.1"></script>
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
      app.js, который держит буфер, ловит хоткеи и кладёт готовые посты в state. -->
@@ -1045,6 +1058,6 @@
 <!-- Левая панель (Редизайн, часть 4): сворачиваемые секции (память в EPPrefs), статус/автосворачивание
      «Исходного плана», горячие клавиши инструментов V/W/L/R/E. До app.js, который зовёт EPLeftPanel.attach(ctx). -->
 <script src="js/leftPanel.js?v=20261030.2"></script>
-<script src="js/app.js?v=20261122.1"></script>
+<script src="js/app.js?v=20261205.1"></script>
 </body>
 </html>

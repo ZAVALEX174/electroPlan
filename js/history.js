@@ -30,7 +30,7 @@
    так откат «Убрать план» возвращает ту видимость, что была до удаления. Поля поста (скидка позиции,
    тип стены, подсветка, группы/номера проходных) едут внутри самих объектов posts. */
 const PLAN_FIELDS = ["devices", "posts", "rooms", "walls", "autoWalls", "roomLines",
-  "roomFieldMemory", "pxPerMeter", "scaleSegment", "planRotation", "worldAngle", "plan", "planLabel"];
+  "roomFieldMemory", "pxPerMeter", "scaleSegment", "planRotation", "worldAngle", "plan", "planBox", "planLabel"];
 
 /* ПРОИЗВОДНЫЕ ПОЛЯ, которые renderAll пересчитывает САМ из геометрии и поэтому НЕ считаются
    изменением плана. Иначе каждый renderAll после применения снимка менял бы их заново и порождал
@@ -72,6 +72,7 @@ function planOf(snapshot) {
     planRotation: s.planRotation == null ? 0 : s.planRotation,
     worldAngle: s.worldAngle == null ? 0 : s.worldAngle,
     plan: s.plan == null ? null : s.plan,
+    planBox: s.plan ? s.planBox || null : null,
     planLabel: s.planLabel || "",
     planVisibility: s.planVisibility || "show"
   };
@@ -108,6 +109,7 @@ function planKey(snapshot) {
        шагом (отпечаток сменится), но держать десятки МБ в ключе сравнения нельзя. planVisibility в ключ
        НЕ входит — её переключение шагом не является. */
     planFp: planFp(s.plan),
+    planBox: s.plan ? s.planBox || null : null,
     planLabel: s.planLabel || ""
   };
   return JSON.stringify(norm);

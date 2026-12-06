@@ -203,3 +203,30 @@ test("старый проект без worldAngle: поле не появляе�
   const s = spec(makeCtx({ state: { posts: [{ number: 1, x: 10, y: 20 }] } }));
   assert.equal(s.worldAngle, undefined, "нет поля — undefined, документ не поворачивается (совместимость)");
 });
+
+test("подложка из другого окна: печать совмещает повёрнутую отметку, контур и пост по сохранённому боксу", () => {
+  const { layout } = require("../js/planLabels.js");
+  // Кадр 800×400 помещается в смещённый бокс 400×300 как [100, 130, 400, 200].
+  // Ориентир в 1/4 ширины и на половине высоты изначально в (200, 230).
+  // Поворот подложки на 90° с коэффициентом 3/4 ставит его в (300, 155).
+  const state = {
+    planBox: { x: 100, y: 80, width: 400, height: 300 },
+    planRotation: 90,
+    worldAngle: 90,
+    posts: [{ number: 17, x: 285, y: 140 }], // точка (300, 155) — центр бирки при полуразмере 15
+    rooms: [{ polygon: [{ x: 300, y: 155 }, { x: 270, y: 200 }, { x: 340, y: 200 }] }]
+  };
+  const ctx = makeCtx({ state, img: { naturalWidth: 800, naturalHeight: 400 } });
+  const first = layout(spec(ctx));
+  const resized = layout(spec({ ...ctx, canvas: { clientWidth: 640, clientHeight: 724 } }));
+  assert.deepEqual(resized, first, "координаты печати не зависят от размера открытого окна");
+  assert.equal(first.imageTransform, "rotate(180deg) scale(0.75)");
+  // После поворота всего плана на 90° отмеченная точка — (375, 230).
+  // Видимый кадр подложки: [150, 155, 300, 150]; отметка приходится на (75%, 50%).
+  const badge = first.badges[0];
+  const corner = first.rooms[0].polygon[0];
+  for (const point of [badge, corner]) {
+    assert.ok(Math.abs(point.left - 75) < 1e-8, "ориентир на 75% ширины кадра");
+    assert.ok(Math.abs(point.top - 50) < 1e-8, "ориентир на 50% высоты кадра");
+  }
+});

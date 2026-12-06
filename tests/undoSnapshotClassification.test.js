@@ -88,6 +88,6 @@ test("каждое поле projectSnapshot классифицировано р�
 
 test("PLAN_FIELDS совпадает с ожидаемым набором плана (ревью при изменении границы отмены)", () => {
   assert.deepEqual([...EPHistory.PLAN_FIELDS].sort(),
-    ["autoWalls", "devices", "plan", "planLabel", "planRotation", "posts", "pxPerMeter",
+    ["autoWalls", "devices", "plan", "planBox", "planLabel", "planRotation", "posts", "pxPerMeter",
       "roomFieldMemory", "roomLines", "rooms", "scaleSegment", "walls", "worldAngle"].sort());
 });

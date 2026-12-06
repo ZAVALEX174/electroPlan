@@ -62,6 +62,8 @@ function makeSession() {
     EPConfig: { gridSteps: [10], gridDefault: 10, viewMinScale: 0.1, viewMaxScale: 10 },
     EPViewport: { clampScale: s => Math.max(0.1, Math.min(10, s)) },
     EPPlanRotate: require("../js/planRotate.js"),
+    EPPlanUnderlay: require("../js/planUnderlay.js"),
+    canvas: { clientWidth: 986, clientHeight: 834 },
     ProjectStore: { load: () => store.value },
     dropOrphanKeyGroups: () => {}, relabelContourRooms: () => {}, renderLightingSchemeSelect: () => {},
     renderProjectWallTypeSelect: () => {}, renderProjectBacklight: () => {},
@@ -110,10 +112,12 @@ test("круговой путь: снимок → файл → открыть �
   const parsed = EPProjectFile.parse(JSON.stringify(wrapper));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.project.plan, PLAN_DATA_URL, "файл несёт план");
+  assert.deepEqual(parsed.project.planBox, { x: 0, y: 0, width: 986, height: 834 });
 
   // «перезагрузка» + открытие файла тем же путём, что EPProjectFile.openParsed: положить в стор → restore
   s.resetDefaults();
   s.store.value = parsed.project;
+  s.ctx.canvas = { clientWidth: 640, clientHeight: 724 };
   await s.restore();
   const snap2 = s.snapshot();
 

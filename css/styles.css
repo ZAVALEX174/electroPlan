@@ -140,6 +140,12 @@ svg.i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
    («Поворот», «Угол, °»). */
 .markup-step{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#42627f}
 .markup-step select{padding:3px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#42627f;font-size:12px;font-weight:700;cursor:pointer}
+.underlay-controls{margin-top:8px;color:#42627f;font-size:12px}
+.underlay-controls summary{cursor:pointer;font-weight:700}
+.underlay-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0}
+.underlay-fields label{min-width:0}
+.underlay-fields input{width:100%;margin-top:3px;padding:4px 5px}
+.underlay-error.hint-line{color:#972e27;margin-bottom:5px}
 label input,label select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;color:var(--text)}
 /* Чекбокс и радио — это квадратик/кружок рядом с подписью, а не поле ввода. Глобальное
    `label input{width:100%; border; padding}` (строка выше) раздувало бы их в прямоугольник на всю

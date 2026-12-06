@@ -152,6 +152,11 @@ function loadOpenCv(){
   });
   return _cvPromise;
 }
+function mapUnderlayPolygon(mapPolygon, polygon, result){
+  const box=state.planBox;
+  const points=mapPolygon(polygon,result,box?.width??canvas.clientWidth,box?.height??canvas.clientHeight);
+  return box?points.map(p=>({x:p.x+box.x,y:p.y+box.y})):points;
+}
 async function detectRooms(){
   const img=$("planImage");
   if(!state.planLoaded||!img.naturalWidth){toast("Сначала загрузите план");return}
@@ -163,7 +168,6 @@ async function detectRooms(){
     await new Promise(r=>setTimeout(r,40));
     if(planLostDuringOp(token))return;   /* подложку убрали/сменили за время загрузки — не трогаем комнаты */
     const res=EPRoomSeg.segment(img);
-    const cw=canvas.clientWidth,ch=canvas.clientHeight;
     /* уничтожаемые авто-комнаты — источники переноса ручных полей на новые (по геометрии) */
     const oldAuto=state.rooms.filter(r=>r.autoPolygon);
     /* вручную поправленные контуры (autoPolygon=false) сохраняются */
@@ -173,7 +177,7 @@ async function detectRooms(){
     let next=state.rooms.reduce((max,r)=>{const m=/^Комната\s+(\d+)$/.exec(r.name||"");return m?Math.max(max,Number(m[1])):max},0);
     const built=[];
     res.rooms.forEach(rm=>{
-      const poly=EPRoomSeg.mapPolygon(rm.polygon,res,cw,ch);
+      const poly=mapUnderlayPolygon(EPRoomSeg.mapPolygon,rm.polygon,res);
       const c=roomLabelPoint(poly),nm=roomNamePoint(poly);   /* В10 И5: seed — точка ВНУТРИ контура (roomNamePoint), якорь таблички — roomLabelPoint */
       const room={id:uid("room_"),name:"Комната "+(++next),area:"",polygon:poly,autoPolygon:true,seedX:nm.x,seedY:nm.y,x:c.x-45,y:c.y-16};
       state.rooms.push(room);built.push(room);
@@ -198,7 +202,6 @@ async function detectRoomsML(){
       onProgress:msg=>showTraceProgress(true,"Распознавание плана",msg||"Анализ чертежа…")
     });
     if(planLostDuringOp(token))return;   /* ДО удаления авто-комнат: иначе их не восстановить (carryUserRoomFields по пустому res) */
-    const cw=canvas.clientWidth,ch=canvas.clientHeight;
     /* уничтожаемые авто-комнаты — источники переноса ручных полей на новые (по геометрии) */
     const oldAuto=state.rooms.filter(r=>r.autoPolygon);
     /* вручную поправленные контуры сохраняем, как и в OpenCV-режиме */
@@ -207,7 +210,7 @@ async function detectRoomsML(){
     let next=state.rooms.reduce((max,r)=>{const m=/^Комната\s+(\d+)$/.exec(r.name||"");return m?Math.max(max,Number(m[1])):max},0);
     const built=[];
     res.rooms.forEach(rm=>{
-      const poly=EPFloorplanML.mapPolygon(rm.polygon,res,cw,ch);
+      const poly=mapUnderlayPolygon(EPFloorplanML.mapPolygon,rm.polygon,res);
       const c=roomLabelPoint(poly),nm=roomNamePoint(poly);   /* В10 И5: seed — точка ВНУТРИ контура (roomNamePoint), якорь таблички — roomLabelPoint */
       const room={id:uid("room_"),name:"Комната "+(++next),area:"",polygon:poly,autoPolygon:true,seedX:nm.x,seedY:nm.y,x:c.x-45,y:c.y-16};
       state.rooms.push(room);built.push(room);

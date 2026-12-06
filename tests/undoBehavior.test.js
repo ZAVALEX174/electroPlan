@@ -13,6 +13,7 @@ const vm = require("node:vm");
 const stand = require("./helpers/appStand.js");
 const EPHistory = require("../js/history.js");
 const EPPlanRotate = require("../js/planRotate.js");
+const EPPlanUnderlay = require("../js/planUnderlay.js");
 const EPEstimate = require("../js/estimate.js");
 const EPOfferOptions = require("../js/offerOptions.js");
 const EPConfig = require("../js/config.js");
@@ -74,13 +75,13 @@ function makeApp() {
   const spies = { setWorldAngle: [], store: null, bump: 0 };
   const ctx = {
     state, EP_DATA: { settings: freshDefaults() }, EPEstimate, EPOfferOptions,
-    EPHistory, EPPlanRotate, EPConfig: { historyLimit: 50, autosaveDelay: 700 },
+    EPHistory, EPPlanRotate, EPPlanUnderlay, EPConfig: { historyLimit: 50, autosaveDelay: 700 },
     Date, console, $: dom.$,
     ProjectStore: { save: s => { spies.store = s; } },
     /* дебаунс не должен срабатывать сам: шаг фиксируется синхронно в scheduleSave, а отложенный
        persist в этих тестах не нужен (и склеил бы контроль) */
     setTimeout: () => 1, clearTimeout: () => {},
-    canvas: { classList: { add() {}, remove() {} } },
+    canvas: { clientWidth: 986, clientHeight: 834, classList: { add() {}, remove() {} } },
     finishRoomLineChain() { state.roomLinePoints = []; state.roomLineIds = []; state.roomLineHover = null; },
     setWorldAngle(a) { spies.setWorldAngle.push(a); state.worldAngle = EPPlanRotate.normalizeAngle(a) || 0; },
     /* renderProperties мимикрирует ОПАСНОСТЬ R1: если комната «смонтирована» (mountedRoomId) и в поле
@@ -264,11 +265,11 @@ function makeRoomApp() {
     planLabel: "", selected: null, pending: null, wallPoints: [], scalePoints: [] };
   let tid = 0; const timers = new Map();
   const ctx = {
-    state, EP_DATA: { settings: freshDefaults() }, EPEstimate, EPOfferOptions, EPHistory, EPPlanRotate, EPConfig, EPGeom, EPViewport,
+    state, EP_DATA: { settings: freshDefaults() }, EPEstimate, EPOfferOptions, EPHistory, EPPlanRotate, EPPlanUnderlay, EPConfig, EPGeom, EPViewport,
     EPRoomsFromLines, EPRoomCarry, Date, console, Math, $: dom.$,
     ProjectStore: { save: () => {} },
     setTimeout: (fn) => { tid++; timers.set(tid, fn); return tid; }, clearTimeout: id => { timers.delete(id); },
-    canvas: { classList: { add() {}, remove() {} } },
+    canvas: { clientWidth: 986, clientHeight: 834, classList: { add() {}, remove() {} } },
     finishRoomLineChain() { state.roomLinePoints = []; state.roomLineIds = []; state.roomLineHover = null; },
     setWorldAngle(a) { state.worldAngle = EPPlanRotate.normalizeAngle(a) || 0; ctx.persistProject(); },
     renderProperties() {}, renderSummary() {}, updateScaleUi() {}, applyPlanRotation() {}, renderScaleRuler() {},
@@ -655,4 +656,22 @@ test("50 шагов с одной подложкой держат ОДНУ ст�
   while ((p = h.undo())) refs.push(p.plan);
   assert.equal(refs.length, 50, "накопили 50 шагов");
   for (const r of refs) assert.ok(r === S0, "каждый шаг отдаёт ПЕРВУЮ строку (переиспользование по ссылке), а не свою копию");
+});
+
+test("подгонка того же растра даёт шаг истории и восстанавливает бокс по Undo и Redo", () => {
+  const a = makeApp();
+  loadChart(a, URL_A, "plan.png");
+  const box = { x: 0, y: 0, width: 986, height: 834 };
+  const adjusted = { x: -40, y: 70, width: 493, height: 417 };
+  a.state.planBox = box;
+  a.ctx.persistProject();
+  a.state.planBox = adjusted;
+  a.ctx.persistProject();
+
+  a.ctx.undoPlan();
+  assert.deepEqual(a.state.planBox, box);
+  assert.equal(a.dom.els.planImage.src, URL_A);
+  a.ctx.redoPlan();
+  assert.deepEqual(a.state.planBox, adjusted);
+  assert.equal(a.dom.els.planImage.src, URL_A);
 });

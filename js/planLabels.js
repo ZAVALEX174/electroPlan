@@ -15,12 +15,12 @@
    ГЕОМЕТРИЯ — ГЛАВНОЕ ЗДЕСЬ. Посты живут в МИРОВЫХ координатах холста (post.x/post.y).
    Зум и панораму вида компенсировать НЕ надо: это одна CSS-трансформация #canvas
    (applyView: translate(panX,panY) scale(scale)), в координаты объектов она не входит.
-   А вот подложка плана растянута на весь мировой бокс #canvas с object-fit:contain, то есть
+   Подложка плана вписана в сохранённый мировой бокс с object-fit:contain, то есть
    ЛЕТТЕРБОКСИТСЯ внутри него: у картинки свой отображаемый прямоугольник со сдвигом offX/offY.
    Чтобы бирка в документе встала ровно туда же, где она на экране, мировую точку надо
    перевести в долю ЭТОГО прямоугольника — та же математика, что в EPRoomSeg.mapPolygon,
    только в обратную сторону. Отсюда обязательные canvasW/canvasH в spec: без размера мирового
-   бокса леттербокс не посчитать.
+   бокса леттербокс не посчитать. canvasX/canvasY задают положение бокса относительно начала холста.
 
    ПОСТ ЗА ПРЕДЕЛАМИ ПОДЛОЖКИ — штатный случай (холст бесконечный: при отдалённом виде клик
    попадает в мировые координаты за краем картинки). Такие бирки не обрезаем и не притягиваем
@@ -36,7 +36,8 @@
    spec = {
      imageUrl?,          // подложка (у нас всегда data-URL) — ОПЦИОНАЛЬНА, нет её — блок без фона
      natW?, natH?,       // НАТУРАЛЬНЫЕ размеры подложки (img.naturalWidth/naturalHeight)
-     canvasW?, canvasH?, // размеры мирового бокса #canvas на момент сборки документа
+     canvasW?, canvasH?, // размеры мирового бокса подложки
+     canvasX?, canvasY?, // начало мирового бокса подложки, по умолчанию (0,0)
      posts: [ { number, x, y, groups?: [{ key, label }] } ],
        //  x/y — мировая ТОЧКА поста (центр иконки, не левый угол);
        //  groups — ГРУППЫ СВЕТА, которыми пост управляет (по клавишам). key — уже приведённый
@@ -160,29 +161,32 @@ function layout(spec) {
   const imageUrl = typeof s.imageUrl === "string" ? s.imageUrl.trim() : "";
   const natW = fin(s.natW), natH = fin(s.natH);
   const cw = fin(s.canvasW), ch = fin(s.canvasH);
-  const hasImage = !!imageUrl && natW > 0 && natH > 0 && cw > 0 && ch > 0;
+  const x = fin(s.canvasX), y = fin(s.canvasY);
+  const boxX = Number.isFinite(x) ? x : 0, boxY = Number.isFinite(y) ? y : 0;
+  const hasImage = !!imageUrl && [natW, natH, cw, ch].every(n => Number.isFinite(n) && n > 0);
 
-  /* object-fit:contain: подложка вписана в мировой бокс без обрезки и отцентрована. */
+  /* Та же геометрия бокса, что у подложки на холсте (object-fit:contain). */
   let img = null;
   if (hasImage) {
-    const disp = Math.min(cw / natW, ch / natH);
-    const dispW = natW * disp, dispH = natH * disp;
-    img = { offX: (cw - dispW) / 2, offY: (ch - dispH) / 2, dispW, dispH };
+    const underlay = (typeof window !== "undefined" && window.EPPlanUnderlay)
+      ? window.EPPlanUnderlay : require("./planUnderlay.js");
+    const rect = underlay.contain({ x: boxX, y: boxY, width: cw, height: ch }, natW, natH);
+    img = { offX: rect.x, offY: rect.y, dispW: rect.width, dispH: rect.height };
   }
 
   /* ПОВОРОТ ВСЕГО ПЛАНА (Б3, ч.2б). worldAngle на холсте вращает ВЕСЬ вид #canvas, поэтому документ
      обязан вывести план повёрнутым так же: запекаем поворот в КООРДИНАТЫ всех мировых точек (посты,
      контуры, якоря имён, точки линий групп, углы подложки) ДО расчёта кадра. Правило поворота точки
      — одна чистая функция EPViewport.rotatePoint (тем же знаком, что матрица вида холста: копии нет).
-     Центр — центр мирового бокса, если подложка есть (вокруг него вращает и холст, и поворот чертежа
-     ч.1); без подложки берём (0,0): кадр считается по точкам, абсолютный центр на вывод не влияет —
-     его снимает вычитание x0/y0. worldAngle 0/нет → rotatePoint возвращает те же числа, и документ
+     Центр берём в боксе подложки, без неё — в начале координат. Выбор центра для поворота всего
+     плана меняет лишь общий сдвиг, который снимается при кадрировании. worldAngle 0/нет оставляет
+     исходные координаты, и документ
      остаётся байт-в-байт прежним. geo же отдаёт и bounds ниже — второго require не заводим. */
   const geo = (typeof window !== "undefined" && window.EPViewport)
     ? window.EPViewport : require("./viewport.js");
   const wa = fin(s.worldAngle);
   const worldAngle = isFinite(wa) ? wa : 0;
-  const rcx = hasImage ? cw / 2 : 0, rcy = hasImage ? ch / 2 : 0;
+  const rcx = hasImage ? boxX + cw / 2 : 0, rcy = hasImage ? boxY + ch / 2 : 0;
   const rot = pt => geo.rotatePoint(pt, worldAngle, rcx, rcy);
 
   /* ПОВОРОТ ПОДЛОЖКИ. Фон в документе крутится на СУММУ углов: поворот всего плана (worldAngle)
