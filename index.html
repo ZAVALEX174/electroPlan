@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261205.1">
+  <link rel="stylesheet" href="css/styles.css?v=20261206.3">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -101,18 +101,23 @@
       <button class="tb-btn primary" id="pdfBtn" type="button"><svg class="i"><use href="#i-pdf"/></svg>КП в PDF</button>
       <!-- Выдвинуть правую панель (свойства и стоимость) на узких экранах ≤1100: кнопка видна только там
            (.only-narrow). Логику выезда/закрытия ведёт EPRightPanel.attach (js/rightPanel.js). -->
+      <button class="tb-icon only-phone" id="lpToggle" type="button" title="План и инструменты" aria-label="План и инструменты" aria-controls="leftPanel" aria-expanded="false" data-tip="План и инструменты"><svg class="i"><use href="#i-wrench"/></svg></button>
       <button class="tb-icon only-narrow" id="rpToggle" type="button" title="Свойства и стоимость" aria-label="Свойства и стоимость" data-tip="Свойства и стоимость"><svg class="i"><use href="#i-panel"/></svg></button>
     </div>
   </header>
 
-  <main class="workspace">
+  <main class="workspace" id="workspace">
     <!-- ЛЕВАЯ ПАНЕЛЬ (Редизайн, часть 4 по макету дизайнера): три секции стали сворачиваемыми
          <details class="pane"> со статусом справа — тем же приёмом, что правая панель (ч.2). Состояние
          «открыто/закрыто» запоминается у человека (EPPrefs, EPLeftPanel.attach) — это привычка, чужой
          проект её не меняет. «Исходный план» сворачивается сам, когда план загружен И масштаб задан
          (один раз на переход). «Готовые посты» забирают оставшуюся высоту и прокручиваются внутри себя.
          ID органов внутри секций НЕ менялись — обработчики в app.js работают по id/data-tool. -->
-    <aside class="sidebar left-panel">
+    <aside class="sidebar left-panel" id="leftPanel">
+      <div class="dock-controls">
+        <button class="dock-toggle" id="leftDockToggle" type="button" title="Свернуть панель инструментов" aria-label="Свернуть панель инструментов" aria-controls="leftPanel" aria-expanded="true"><svg class="i"><use href="#i-panel"/></svg><span class="dock-label">План и инструменты</span></button>
+        <button class="dock-toggle" id="rightRailToggle" type="button" title="Открыть свойства и стоимость" aria-label="Открыть свойства и стоимость" aria-controls="rightPanel" aria-expanded="false"><svg class="i"><use href="#i-price"/></svg></button>
+      </div>
       <details class="pane" id="panePlan" open>
         <summary>Исходный план <span class="pane-status" id="planStatus"></span><span class="status-dot" id="planStatusDot" hidden></span></summary>
         <div class="pane-body">
@@ -293,7 +298,7 @@
 
       <div class="canvas-scroll">
         <div class="canvas" id="canvas">
-          <img id="planImage" alt="">
+          <img id="planImage" alt="" hidden>
           <svg id="roomsSvg"></svg>
           <svg id="detectSvg"></svg>
           <svg id="wallsSvg"></svg>
@@ -365,6 +370,9 @@
          #rpToggle в шапке (position:fixed, ниже модалок z-index 100). Класс строкой именно
          "sidebar right-panel" и после </section> холста — на это завязаны structural-тесты. -->
     <aside class="sidebar right-panel" id="rightPanel">
+      <div class="dock-controls">
+        <button class="dock-toggle" id="rightDockToggle" type="button" title="Свернуть свойства и стоимость" aria-label="Свернуть свойства и стоимость" aria-controls="rightPanel" aria-expanded="true"><svg class="i"><use href="#i-panel"/></svg><span class="dock-label">Свойства и стоимость</span></button>
+      </div>
       <div class="right-scroll">
         <details class="pane" id="paneProps" open>
           <summary>Свойства <span class="pane-status" id="propsStatus"></span></summary>
@@ -468,6 +476,8 @@
            тост (тост гаснет, человек пропустит). -->
       <div class="price-note" id="pricelessStatus" role="status" aria-live="polite" hidden></div>
     </aside>
+    <div class="panel-resize" id="leftPanelResize" role="separator" tabindex="0" aria-label="Ширина панели инструментов" aria-orientation="vertical" aria-controls="leftPanel"></div>
+    <div class="panel-resize" id="rightPanelResize" role="separator" tabindex="0" aria-label="Ширина панели свойств" aria-orientation="vertical" aria-controls="rightPanel"></div>
   </main>
 </div>
 
@@ -970,6 +980,7 @@
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
 <script src="js/viewport.js?v=20261004.2"></script>
+<script src="js/viewportGrid.js?v=20261206.2"></script>
 <script src="js/selection.js?v=20261007.1"></script>
 <script src="js/roomsFromLines.js?v=20260801.1"></script>
 <!-- Наложение помещений: пересечение и ОБРЕЗКА контуров. Чистый модуль (ни DOM, ни state) — считает
@@ -1068,6 +1079,7 @@
 <!-- Левая панель (Редизайн, часть 4): сворачиваемые секции (память в EPPrefs), статус/автосворачивание
      «Исходного плана», горячие клавиши инструментов V/W/L/R/E. До app.js, который зовёт EPLeftPanel.attach(ctx). -->
 <script src="js/leftPanel.js?v=20261030.2"></script>
-<script src="js/app.js?v=20261205.1"></script>
+<script src="js/workspacePanels.js?v=20261206.3"></script>
+<script src="js/app.js?v=20261206.4"></script>
 </body>
 </html>

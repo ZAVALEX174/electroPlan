@@ -466,7 +466,7 @@ async function loadProjectIntoUi(){
   renderLightingSchemeSelect();   /* селектор схемы в панели проекта: заполняем и на чистом старте */
   renderProjectBacklight();       /* подсветка клавиш — галочка и оба селектора из каталога */
   renderPostSlotCountSelect();    /* модульности рамки строим из каталога (разметка отдаёт пустой select) */
-  applyGridStyle();syncMarkupControls();updateZoomUi();applyView();   /* сетка/переключатели/зум/вид — из state (в т.ч. восстановленного) */
+  syncMarkupControls();updateZoomUi();applyView();   /* сетка/переключатели/зум/вид — из state (в т.ч. восстановленного) */
   syncRotateModeUi();   /* режим/поле/подсказка/гейт органов поворота — из восстановленного rotateTarget (Б3, ч.2а) */
   _autosaveOn=true;   /* включаем ПОСЛЕ восстановления, иначе пустой старт затрёт сохранённое */
   /* Базовая точка истории — восстановленный (или пустой) план. История НЕ переживает перезагрузку
@@ -2702,6 +2702,7 @@ function syncRotationUi(){
 function updatePlanUi(){
   const loaded=!!state.planLoaded;
   const image=$("planImage");
+  if(image)image.hidden=!loaded;   /* Пустой img с заданными размерами рисует рамку в Chrome. */
   planUnderlayControls.sync(loaded?state.planBox:null,image?.naturalWidth,image?.naturalHeight);
   ["autoTraceBtn","detectRoomsBtn","detectRoomsMlBtn","annotateBtn"].forEach(id=>{$(id).disabled=!loaded});
   $("planStatusDot").classList.toggle("ready",loaded);
@@ -2804,12 +2805,11 @@ function confirmClearPlan(){
   clearPlan();
 }
 
-/* Фоновая сетка холста задаётся из JS, а не зашита в CSS: её шаг обязан совпадать
-   с фактическим шагом привязки (state.gridStep), иначе визуальная сетка «врёт»
-   относительно узлов. Меняем только background-size — рисунок линий остаётся в CSS. */
+/* Сетка использует мировые координаты и тот же шаг, что привязка. */
 function applyGridStyle(){
   const step=state.gridStep||EPConfig.gridDefault;
-  canvas.style.backgroundSize=step+"px "+step+"px";
+  const grid=EPViewportGrid.cover(view(),canvasScroll.clientWidth,canvasScroll.clientHeight,step);
+  for(const [key,value] of Object.entries(grid))canvas.style.setProperty("--grid-"+key,value+"px");
 }
 /* Синхронизация переключателей панели с состоянием (при старте/восстановлении).
    Значения ставим программно — это не вызывает onchange, лишнего сохранения нет. */
@@ -3950,6 +3950,7 @@ function clientToWorld(clientX,clientY){
    EPViewport, иначе экран↔мир разошлись бы с картинкой. --world-rot — КОНТР-угол для прямых подписей
    комнат и значков постов: CSS-переменная наследуется детьми #canvas, те крутят себя обратно (§ DoD п.4). */
 function applyView(){
+  applyGridStyle();
   const a=state.worldAngle||0;
   canvas.style.transform=`translate(${state.panX}px,${state.panY}px) rotate(${a}deg) scale(${state.scale})`;
   canvas.style.setProperty("--world-rot",(-a)+"deg");
@@ -4340,6 +4341,7 @@ document.onkeydown=e=>{
        её ПОСЛЕ всех модалок и конструктора (они перекрывают панель и разобраны выше), но ДО снятия
        инструмента. isOpen сам гейтит по ширине, на широком экране не срабатывает. */
     if(rightPanel.isOpen()){rightPanel.close();return}
+    if(workspacePanels.closeLeftDrawer())return;
     setTool("select");
   }
   /* ПОКА ОТКРЫТО ЛЮБОЕ МОДАЛЬНОЕ ОКНО — КЛАВИШИ ХОЛСТА НИЖЕ НЕ СРАБАТЫВАЮТ (одним условием в одном
@@ -4432,6 +4434,7 @@ topbar.syncProjectName();   /* показать строку сразу на з�
    «КП № …» в нижнем блоке «Итого» (syncKpNumber — из того же docHeader, что строка шапки, §7.1) и выезд
    панели на узких экранах (кнопка #rpToggle, Esc/клик вне — закрытие). Зависимости ($/docHeader/EPPrefs)
    к этому моменту объявлены (docHeader — hoisted, EPPrefs — глобальный namespace), TDZ нет. */
+const workspacePanels=EPWorkspacePanels.attach({$,EPPrefs});
 const rightPanel=EPRightPanel.attach({$,docHeader,EPPrefs});
 rightPanel.syncKpNumber();   /* показать «КП № …» сразу на загрузке, тем же путём, что и строку шапки */
 
@@ -4598,5 +4601,6 @@ const planUnderlayControls=EPPlanUnderlay.attach({$,apply:box=>{
   persistProject();
 }});
 
+new ResizeObserver(applyGridStyle).observe(canvasScroll);
 init().catch(e=>reportFailure("Инициализация не завершилась:",e));
 })();

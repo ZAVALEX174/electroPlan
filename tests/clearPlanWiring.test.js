@@ -42,6 +42,7 @@ test("clearPlan гасит подложку: src снят removeAttribute, planL
   stand.run(["updatePlanUi", "bumpPlanToken", "clearPlan"], Object.assign({ state, $: dom.$ }, spies))();
 
   assert.equal("src" in dom.img, false, "src снят через removeAttribute, а не выставлен в пустую строку");
+  assert.equal(dom.img.hidden, true, "пустая подложка скрыта после удаления");
   assert.equal(state.planLoaded, false, "плановый флаг снят");
   assert.equal(state.planLabel, "", "подпись плана очищена");
   assert.equal(state.planVisibility, "show", "видимость возвращена на show — следующая загрузка не откроется скрытой");
@@ -99,5 +100,6 @@ test("updatePlanUi на загрузке включает ровно те же �
   PLAN_BTNS.forEach(id => assert.equal(dom.$(id).disabled, false, id + " включён при загруженном плане"));
   assert.equal(dom.$("planStatusDot").classList.contains("ready"), true, "статус-точка зажжена");
   assert.equal(dom.$("clearPlanBtn").hidden, false, "«Убрать план» показана при наличии плана");
+  assert.equal(dom.img.hidden, false, "загруженное изображение показано");
   assert.equal(dom.$("planVisibilityBtn").disabled, false, "переключатель видимости доступен при плане");
 });

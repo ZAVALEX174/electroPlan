@@ -24,7 +24,7 @@ function makeCanvas() {
 /* Исполнить настоящий applyView и вернуть записанную строку transform. */
 function runApplyView(state) {
   const canvas = makeCanvas();
-  stand.run("applyView", { state, canvas })();
+  stand.run("applyView", { state, canvas, applyGridStyle() {} })();
   return canvas.style.transform;
 }
 
