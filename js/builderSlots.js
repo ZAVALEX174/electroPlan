@@ -25,6 +25,7 @@
    бы с «4.1» — две разные группы стали бы одной, а два выключателя (20.26 €) — двумя
    переключателями (25.79 €). Поэтому и здесь, и в поле ввода интерфейса значение живёт строкой,
    а нормализацию написания делает уже EPLightingGroups.normalizeGroup. */
+const GROUP_NAME_MAX = 40;
 const groupText = v => (v === null || v === undefined) ? "" : String(v);
 /* Номер проходной — тоже свободная строка человека, и ТОЖЕ только строка: 4.10 в JS это 4.1, и
    проходная «4.10» слилась бы с «4.1» (та же ловушка, что у имени группы). */
@@ -263,7 +264,7 @@ const signature = slots => JSON.stringify((Array.isArray(slots) ? slots : [])
 
 /* Двойной экспорт: браузеру — namespace (сборщика нет, PLAN 2.2),
    Node — module.exports для автотестов (PLAN 7.1). */
-const api = { slot, fromPost, toPost, hasGroups, tokens, tokenDeps, allowedTokens, pick,
+const api = { GROUP_NAME_MAX, slot, fromPost, toPost, hasGroups, tokens, tokenDeps, allowedTokens, pick,
   add, removeAt, replaceAt, setGroup, setCross, setMech, setFlatHalf, clearGroups, reindex, signature };
 if (typeof window !== "undefined") window.EPBuilderSlots = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -1121,7 +1121,6 @@ function renderBuilder(){
 /* Выбранные модули поста. Товар выбирается КАРТОЧКОЙ в каталоге справа, поэтому строка слота
    показывает выбранное, действия («заменить» / «убрать»), поле группы света у клавиши и
    подставленный расчётом механизм. lightRows — строки групп света ЭТОГО поста (по keyIndex). */
-const GROUP_NAME_MAX=40;   /* предел длины имени группы света в поле ввода (см. groupField ниже) */
 function flatHalfPicker(item,frame,index,current){
   const photo=EPCatalog.productImage(item,{detail:true});
   const face=EPCatalog.moduleFace(item);
@@ -1135,6 +1134,7 @@ function flatHalfPicker(item,frame,index,current){
   return `<fieldset class="slot-flat-picker"><legend>Половина клавиши</legend>${options}</fieldset>`;
 }
 function renderBuilderSlots(layout,remaining,lightRows,frame){
+  const GROUP_NAME_MAX=EPBuilderSlots.GROUP_NAME_MAX;
   const byKey=new Map((lightRows||[]).map(r=>[Number(r.keyIndex),r]));
   const target=state.builder.target;
   const allowsFlatHalf=frame&&EPButtonFrame.appliesTo(frame);

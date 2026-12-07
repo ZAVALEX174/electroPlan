@@ -4268,7 +4268,7 @@ document.onkeydown=e=>{
   /* Отмена/возврат плана (Б4, ч.А). Решение по нажатию — чистый EPHistory.hotkeyAction: он сам
      пропускает текстовые поля (там Ctrl+Z — браузерная отмена ввода), разбирает Ctrl/⌘+Z/Y/Shift+Z и
      молчит при открытой модалке. Модалки, при которых не работаем, — те же пять окон, что и везде. */
-  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal"]
+  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal"]
     .some(id=>{const m=$(id);return m&&m.classList.contains("open")});
   const histAction=EPHistory.hotkeyAction(e,{modalOpen:anyModalOpen});
   if(histAction){e.preventDefault();histAction==="undo"?undoPlan():redoPlan();return}
@@ -4316,6 +4316,7 @@ document.onkeydown=e=>{
     /* Окно состава листа монтажника (EPInstallSheetWindow, К11-3в) — самостоятельное: Esc закрывает
        без печати. Галочки уже записаны по ходу (writeOptions→scheduleSave), промисов за кнопками нет. */
     if($("installSheetWindowModal").classList.contains("open")){installSheetWin().close();return}
+    if(lightingGroupsEditor.isOpen()){lightingGroupsEditor.close();return}
     if($("pdfPageModal").classList.contains("open")){finishPdfPageSelection(null);return}
     /* Вопрос об охвате правки типа стены висит ПОВЕРХ конструктора, поэтому разбирается
        раньше конструктора: иначе Esc закрыл бы окно поста из-под неразрешённого промиса. */
@@ -4434,6 +4435,29 @@ topbar.syncProjectName();   /* показать строку сразу на з�
    «КП № …» в нижнем блоке «Итого» (syncKpNumber — из того же docHeader, что строка шапки, §7.1) и выезд
    панели на узких экранах (кнопка #rpToggle, Esc/клик вне — закрытие). Зависимости ($/docHeader/EPPrefs)
    к этому моменту объявлены (docHeader — hoisted, EPPrefs — глобальный namespace), TDZ нет. */
+let lightingGroupsBaseline=[];
+const lightingGroupsEditor=EPLightingGroupsEditor.attach({
+  $,fieldMax:EPBuilderSlots.GROUP_NAME_MAX,
+  read:()=> (lightingGroupsBaseline=EPLightingGroupEdits.rows(state.posts,state.rooms,{
+    keySlotKind,
+    moduleLayout:post=>EPPosts.moduleLayout(post.mechanismIds,{product,mechanismSpan:spanForFrame(frameProduct(post.frameId))}),
+    roleLabel:role=>EPLightingGroups.ROLE_LABELS[EPLightingGroups.roleOverrideOf({roleOverride:role})]||""
+  })),
+  apply:changes=>{
+    const posts=EPLightingGroupEdits.apply(state.posts,lightingGroupsBaseline,changes,keySlotKind);
+    if(!posts)return false;
+    if(posts!==state.posts){
+      state.posts=posts;
+      hideHover();renderPosts();renderGroupLinks();renderProperties();renderSummary();
+      const saved=persistProject();
+      if(saved==="full")toast("Группы света сохранены");
+      else if(saved==="noplan")toast("Группы сохранены. Скачайте проект с подложкой в файл.");
+      else toast("Группы применены. Скачайте проект в файл, чтобы сохранить правки.");
+    }
+    return true;
+  }
+});
+
 const workspacePanels=EPWorkspacePanels.attach({$,EPPrefs});
 const rightPanel=EPRightPanel.attach({$,docHeader,EPPrefs});
 rightPanel.syncKpNumber();   /* показать «КП № …» сразу на загрузке, тем же путём, что и строку шапки */

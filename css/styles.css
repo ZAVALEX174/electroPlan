@@ -915,3 +915,31 @@ input[type=checkbox],input[type=radio]{width:auto;flex:none;margin:0;padding:0;b
 .room-equipment-row{display:flex;justify-content:space-between;gap:8px;padding:7px 9px;border-top:1px solid var(--line);font-size:var(--fs-xs)}
 .room-equipment-row span{font-weight:700}.room-equipment-row small{color:var(--muted)}
 .room-equipment-empty{padding:10px;color:var(--muted);font-size:var(--fs-xs)}
+
+/* Общий ввод групп света размещённых постов. */
+.lighting-groups-editor{display:flex;flex-direction:column;overflow:hidden;width:min(960px,100%);gap:14px}
+.lighting-groups-editor>.modal-header{align-items:center;gap:12px;flex:0 0 auto}
+.lighting-groups-editor>.modal-header h2{margin:0}
+.lighting-groups-hint{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.lighting-groups-list{min-height:0;overflow:auto;padding-right:4px}
+.lighting-group-post{border:1px solid var(--line);border-radius:8px;margin-bottom:12px;overflow:hidden}
+.lighting-group-post:last-child{margin-bottom:0}
+.lighting-group-post-head{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap;padding:10px 12px;background:var(--panel-soft)}
+.lighting-group-post-head h3{margin:0;font-size:14px;color:var(--blue-dark)}
+.lighting-group-post-head>span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.lighting-group-key{display:grid;grid-template-columns:minmax(160px,1.3fr) repeat(2,minmax(130px,1fr));align-items:start;gap:10px 16px;padding:12px}
+.lighting-group-key+.lighting-group-key{border-top:1px solid var(--line)}
+.lighting-group-key-name{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.lighting-group-key-name strong{font-size:11px;color:var(--muted)}
+.lighting-group-key-name small{font-size:11px;color:var(--muted)}
+.lighting-group-key-name .lighting-group-manual{color:var(--blue-dark)}
+.lighting-group-field{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--muted);font-size:11px;font-weight:700}
+.lighting-group-field input{height:34px;min-width:0;margin:0;font-weight:600}
+.lighting-group-empty{margin:0;padding:24px 12px;color:var(--muted);font-size:13px;line-height:1.5}
+.lighting-groups-error{margin:0;color:#a52a21;font-size:12px;line-height:1.5}
+.lighting-groups-editor>.modal-footer{flex:0 0 auto;margin:0}
+@media(max-width:620px){
+  .lighting-groups-editor{padding:14px;gap:12px}
+  .lighting-group-key{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .lighting-group-key-name{grid-column:1/-1}
+}

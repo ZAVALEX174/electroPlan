@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261206.3">
+  <link rel="stylesheet" href="css/styles.css?v=20261207.1">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -283,6 +283,7 @@
         <!-- Групповое выделение постов (Б5): «Выделено: N» над планом. Отдельный канал (не #status,
              его перетирает updateStatus); скрыт при N<2 — пишет updateSelectionCount. -->
         <div class="selection-count" id="selectionCount" role="status" aria-live="polite" hidden></div>
+        <button class="btn ghost small" id="lightingGroupsEditBtn" type="button">Задать группы света</button>
         <button class="btn ghost small" id="renumberPostsBtn" title="Перенумеровать посты по расположению на плане (1, 2, 3…)">Перенумеровать посты</button>
         <!-- ⚠️ ОТДЕЛЬНАЯ КНОПКА ПОДТВЕРЖДЕНИЯ, А НЕ ПОВТОРНОЕ НАЖАТИЕ ПЕРВОЙ. Перенумерация
              пересобирает механизмы групп света, и подтверждать её повтором того же нажатия
@@ -825,6 +826,23 @@
   </div>
 </div>
 
+<!-- Общий ввод групп размещённых постов. Значения заполняет EPLightingGroupsEditor. -->
+<div class="modal-backdrop" id="lightingGroupsEditorModal" role="dialog" aria-modal="true" aria-labelledby="lightingGroupsEditorTitle" aria-describedby="lightingGroupsEditorHint">
+  <div class="modal lighting-groups-editor">
+    <div class="modal-header">
+      <h2 id="lightingGroupsEditorTitle">Задать группы света</h2>
+      <button class="modal-close" id="lightingGroupsEditorClose" type="button" aria-label="Закрыть без сохранения">×</button>
+    </div>
+    <p class="lighting-groups-hint" id="lightingGroupsEditorHint">Группа света связывает клавиши в помещении. Одинаковый № проходной связывает разные посты по всему проекту.</p>
+    <div class="lighting-groups-list" id="lightingGroupsEditorList"></div>
+    <p class="lighting-groups-error" id="lightingGroupsEditorError" role="alert" hidden></p>
+    <div class="modal-footer">
+      <button class="btn ghost" id="lightingGroupsEditorCancel" type="button">Отмена</button>
+      <button class="btn primary" id="lightingGroupsEditorSave" type="button">Сохранить</button>
+    </div>
+  </div>
+</div>
+
 <!-- Окно выбора состава листа монтажника (К11-3в): галочки «что показать» + готовые наборы
      «Строителю»/«Клиенту» и три своих слота (как в КП). Открывается кнопкой «Лист монтажника» в шапке
      и той же кнопкой в окне поста; «Открыть лист» печатает проект или один пост ровно по этим галочкам.
@@ -933,7 +951,7 @@
 <script src="js/axialCard.js?v=20261102.1"></script>
 <!-- Разделы выбора товара (полноэкранный конструктор) и слоты поста с группами света. -->
 <script src="js/catalogSections.js?v=20261102.1"></script>
-<script src="js/builderSlots.js?v=20261121.1"></script>
+<script src="js/builderSlots.js?v=20261207.1"></script>
 <script src="js/offerOptions.js?v=20260926.1"></script>
 <!-- Галочки листа монтажника (К11-3): чистая модель «что показывать» (fields/normalize/preset/migrate),
      своя у листа, не общая с КП. Грузится ДО docs.js, который миграцией настройки проекта задаёт
@@ -1023,7 +1041,7 @@
      «висящего» промиса и провязка кнопок. Вынесена из app.js (И1). Грузится ДО app.js, который
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
-<script src="js/postBuilder.js?v=20261126.1"></script>
+<script src="js/postBuilder.js?v=20261207.1"></script>
 <script src="js/rooms.js?v=20261101.1"></script>
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
@@ -1080,6 +1098,8 @@
      «Исходного плана», горячие клавиши инструментов V/W/L/R/E. До app.js, который зовёт EPLeftPanel.attach(ctx). -->
 <script src="js/leftPanel.js?v=20261030.2"></script>
 <script src="js/workspacePanels.js?v=20261206.3"></script>
-<script src="js/app.js?v=20261206.4"></script>
+<script src="js/lightingGroupEdits.js?v=20261207.1"></script>
+<script src="js/lightingGroupsEditor.js?v=20261207.1"></script>
+<script src="js/app.js?v=20261207.1"></script>
 </body>
 </html>
