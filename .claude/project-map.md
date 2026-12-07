@@ -216,8 +216,8 @@
 - `js/explodedView.js` (435) — взрыв-схема поста для листа монтажника: `layout` 127, `linesNeeded` 271, `buildHtml` 333.
 
 Группы света
-- `js/lightingGroups.js` (1108) — ядро: `ROLES` 46, `SCHEMES` 63 (classic/relay/bell), `normalizeGroup` 106, `groupKeyOf` 134, `crossGroupKey` 150, `canonicalSeries` 271, `canonicalOrder` 433, `resolveGroup` 519, `buildRegistry` 540,
-  **`classicRole` 652, `relayCount` 665, `roleFor` 676**, `roleOverrideOf` 687, `GAPS` 698, `isSupplyGap` 748, **`plan` 788**.
+- `js/lightingGroups.js` (1135) — ядро: `ROLES` 46, `SCHEMES` 63 (classic/relay/bell), `normalizeGroup` 106, `groupKeyOf` 134, `crossGroupKey` 150, `canonicalSeries` 273, `canonicalOrder` 435, `resolveGroup` 521, `buildRegistry` 542,
+  **`classicRole` 654, `relayCount` 667, `roleFor` 678**, `roleOverrideOf` 689, `GAPS` 700, `isSupplyGap` 750, **`plan` 792; `rolePlacement.assign` 863**. `js/lightingRolePlacement.js` (`assign` 7) — чистое распределение совместимых ролей; подключён в `index.html:924` перед `lightingGroups.js:925`.
 - `js/lightingPlan.js` (605) — места управления из постов и подбор голого механизма: `collect` 101, `seriesMatch` 168, `resolveMechanism` 263, `resolveReplacement` 363 (замена цельного изделия), `addressKey` 415, `rowsByPost` 432, `postKey` 470, `buildHtml` 480, `planSignature` 592, `isAxialItem` 205 (экспорт ~599: 3-й потребитель — EPAxialCard).
 - `js/lightingByRoom.js` (270) — расчёт групп по комнатам и слияние: `partitionNorm` 75, `planByRooms` 100, `cacheSignature` 252. `js/room.js` (77) — `roomLightingScheme` 24, `roomCollection` 50, `roomFrameFacing` 65.
 
@@ -268,7 +268,8 @@
 - Механизмы групп света в цене: `effectiveMechanismIds` estimate.js:51 (замена цельного изделия 09001→09005) — app.js:302, docs.js:70, 243, estimate.js:635; `separateLighting` 45 / `billableLighting` 37 — docs.js:244, 549, estimate.js:60, 78, 310, 713.
 - Деньги в валюте показа: `roundShown` estimate.js:209 / `shownSum` 302 / `specShown` 325 / `totalsShown` 398 — app.js:93, 1877–1878, 2031, 3603; курс — `displayRate` app.js:74.
 
-### R3. Расчёт групп света проекта — `lightingFor` app.js:1772 → `EPLightingPlan.collect` lightingPlan.js:101 → `EPLightingByRoom.planByRooms` lightingByRoom.js:100 → `EPLightingGroups.plan` lightingGroups.js:788
+### R3. Расчёт групп света проекта — `lightingFor` app.js:1808 → `EPLightingPlan.collect` lightingPlan.js:101 → `EPLightingByRoom.planByRooms` lightingByRoom.js:100 → `EPLightingGroups.plan` lightingGroups.js:792
+- Для классической группы с ≥3 местами `lightingGroups.plan` вызывает `lightingRolePlacement.assign` (`placedRoles` lightingGroups.js:863): совместимость проверяет `probeMechanism`, а `findMechanism` делает окончательный подбор только для выбранных ролей. В app.js:1835 обе функции используют общий `resolveLightingMechanism`; проба не пишет диагностику неоднозначности, она копится в `findMechanism` по фактической роли.
 - `lightingFor(` зовут: app.js:1935 (`projectLighting` 1929, кэш по `cacheSignature`, app.js:1925/1930), app.js:3616 (превью перенумерации), postBuilder.js:723, 874, 1056, 1560 (окно поста — проект ПЛЮС редактируемый черновик, `projectPostsWithBuilder` 476).
 - `projectLighting(` зовут: app.js:301, 1407, 1462, 1945, 1977, 2025, 3615; docs.js:64, 620, 662, 732.
 - `lightingRowsFor(` (строки групп света одного поста + номер модуля через `moduleLayout`): app.js:1464, 1947, 1983; docs.js:54, 70, 242, 483; postBuilder.js:731, 886, 1058, 1331.
@@ -277,9 +278,9 @@
 - Ключ места: `EPLightingPlan.postKey` lightingPlan.js:470 ← app.js:1852. Пробелы `isSupplyGap` lightingGroups.js:748 ← docs.js:235, 245, 543, 549.
 - `EPLightingGroups.SCHEMES` читают app.js:1532–1542, 1761, 1827–1831, 1934, 2098–2120.
 
-### R4. Механизм клавиши по числу мест управления (выключатель / 2 переключателя / инверторы; реле/звонок = кнопка) — `roleFor` lightingGroups.js:676 (`classicRole` 652, `relayRole` 660, `relayCount` 665)
-- Вызывается ТОЛЬКО внутри `plan` lightingGroups.js:788 (место = ПОСТ, не клавиша: `buildRegistry` 540; порядок мест — `canonicalOrder` 433).
-- Ручная переопределялка роли (вариант C): `roleOverrideOf` lightingGroups.js:687 ← app.js:1366 (запись в свойствах), postBuilder.js:1040 (селектор в слоте, `mechOverrideOptions` 1043). Выбранное руками главнее расчёта.
+### R4. Механизм клавиши по числу мест управления (выключатель / 2 переключателя / инверторы; реле/звонок = кнопка) — `roleFor` lightingGroups.js:678 (`classicRole` 654, `relayRole` 662, `relayCount` 667)
+- Вызывается ТОЛЬКО внутри `plan` lightingGroups.js:792 (место = ПОСТ, не клавиша: `buildRegistry` 542; порядок мест — `canonicalOrder` 435). В классической группе с ≥3 мест `lightingRolePlacement.assign` 863 распределяет автоматические роли по совместимым местам, предпочитая более широкое; `placeOrdinals` и число ролей не меняются; выбранная роль берётся через `placedRoles` (lightingGroups.js:952). Ручной выбор остаётся закреплённым и не перераспределяется.
+- Ручная переопределялка роли (вариант C): `roleOverrideOf` lightingGroups.js:689 ← app.js:1366 (запись в свойствах), postBuilder.js:1040 (селектор в слоте, `mechOverrideOptions` 1043). Выбранное руками главнее расчёта.
 - Подбор самого изделия под роль и серию: `resolveMechanism` lightingPlan.js:263 ← app.js:1776, 1812 (через `EPCatalogPool.pick`); замена цельного изделия `resolveReplacement` lightingPlan.js:363 (цвет — `EPMechColor.colorKey` mechColor.js:50 через `replacementDeps.colorKeyOf` app.js:1794; ОСЕВОЕ правило: `isAxialItem` lightingPlan.js:205 — осевое меняется только осевым, у осевого источника fsg/подгруппа не требуется; серия/модульность/семья — как раньше) ← app.js:1805, catalogSections.js:164.
 - Классификация «клавиша ли это» (`controlPlaceKind` app.js:1745 по partRole/controlRole) ← `keySlotKind` app.js:1755 (передаётся в EPBuilderSlots), app.js:1773 (`collect`).
 - Группа клавиши (строка, не число!): `normalizeGroup` lightingGroups.js:106 ← app.js:1364–1365, 3513, 3516; builderSlots.js:27; `groupKeyOf` 134 ← app.js:3519, planLabels.js:43, postCopy.js:256, postCopyUi.js:100; `crossGroupKey` 150 ← app.js:3504, 3512, postCopy.js:47, 116, postCopyUi.js:74, 100; `resolveGroup` 519 ← app.js:3500, builderSlots.js:61, postCopy.js:244.

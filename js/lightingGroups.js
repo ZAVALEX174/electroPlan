@@ -40,6 +40,8 @@
 (() => {
 "use strict";
 
+const rolePlacement = typeof window !== "undefined" ? window.EPLightingRolePlacement : require("./lightingRolePlacement.js");
+
 /* Роли механизмов. Слова — терминология заказчика, подтверждённая презентацией (§2.2 итогов):
    «Выключатель / Переключатель / Инвертор». «Инвертор» = перекрёстный переключатель ХХ013.0 —
    свой термин заказчика, в документах писать надо именно так. */
@@ -646,9 +648,9 @@ function isValidPlaceIndex(index, count) {
    бы с первой. Общий итог по группе НЕ считается своей формулой нигде — он получается подсчётом
    ролей в распределении по местам.
    Формула роль назначает МЕСТУ (посту): все клавиши одного поста несут один index и получают одну
-   роль (пять клавиш в одной рамке — пять выключателей при N=1). КАКИЕ ИМЕННО два места получают
-   переключатели — «первые два» в каноническом порядке мест (см. canonicalOrder): выбор от порядка
-   входа не зависит, поэтому и раскладка, и сумма сметы, и сама вычислимость воспроизводятся. */
+   роль (пять клавиш в одной рамке — пять выключателей при N=1). Базовые переключатели
+   получают первые два места в каноническом порядке. Распределение по совместимости и ширине
+   может обменять их роль с инвертором, сохранив число автоматических ролей. */
 function classicRole(index, count) {
   if (!isValidPlaceIndex(index, count)) return null;
   if (count <= 1) return ROLES.SWITCH;
@@ -818,6 +820,7 @@ function plan(input, deps) {
      проект давал 40.52 € при одном порядке мест и 0 € при другом. Ключ, равный аргументу, — это
      то же обещание «ответ зависит ровно от пары роль+серия», только проверяемое кодом. */
   const cache = new Map();
+  const probeCache = new Map();
   /* Ключ включает ВИД МЕСТА и, для цельного изделия, его артикул: у клавиши и у цельного изделия
      одной серии+роли ответы РАЗНЫЕ (клавише — голый механизм ХХ005.0, цельному — замена артикула
      09005), и без разделителя они схлопнулись бы в один. Клавише вид добавляет только константу
@@ -826,7 +829,7 @@ function plan(input, deps) {
      проходной получат один и тот же 09005. Расширение аргумента и ключа — ОДНОВРЕМЕННО, как того
      требует контракт findMechanism (см. шапку plan). */
   const cacheKeyOf = (role, series, kind, sourceId) => JSON.stringify([role, series, kind, sourceId]);
-  const lookup = (role, series, place) => {
+  const lookup = (role, series, place, probe = false) => {
     const kind = place && place.controlKind === "integrated" ? "integrated" : "key";
     /* Для клавиши в ключ кэша добавляем подпись её физической конструкции (place.keyVariant: осевая/
        обычная + число модулей, собрана в EPLightingPlan.collect). Без неё клавиши одной серии+роли, но
@@ -835,13 +838,15 @@ function plan(input, deps) {
        у старых мест без подписи → ключ как раньше. Цельное изделие по-прежнему разводится по артикулу. */
     const sourceId = kind === "integrated" ? keyIdOf(place) : ((place && place.keyVariant) || null);
     const key = cacheKeyOf(role, series, kind, sourceId);
-    if (cache.has(key)) return cache.get(key);
+    const results = probe ? probeCache : cache;
+    if (results.has(key)) return results.get(key);
+    const find = probe ? d.probeMechanism : d.findMechanism;
     let result = { product: null, failed: false };
-    if (d.findMechanism) {
-      try { result = { product: d.findMechanism({ role, series, kind, source: place && place.key }) || null, failed: false }; }
+    if (find) {
+      try { result = { product: find.call(d, { role, series, kind, source: place && place.key }) || null, failed: false }; }
       catch (e) { result = { product: null, failed: true, error: e }; }
     }
-    cache.set(key, result);
+    results.set(key, result);
     return result;
   };
 
@@ -851,6 +856,26 @@ function plan(input, deps) {
      «место N из M» у них одинаковое — они и есть одно место управления. */
   const orderInGroup = new Map();   /* индекс места во входном списке → номер места управления в группе */
   registry.groups.forEach(group => group.places.forEach((placeIndex, i) => orderInGroup.set(placeIndex, group.placeOrdinals[i])));
+
+  // Пробный подбор проверяет только совместимость: диагностику печатаем
+  // при фактической подстановке роли, чтобы не показать пробелы отвергнутых вариантов.
+  const placedRoles = schemeId === "classic" && typeof d.probeMechanism === "function"
+    ? rolePlacement.assign(registry.groups, {
+      roles: ROLES, classicRole,
+      describe: index => {
+        const place = list[index] || {};
+        const width = Number(place.key?.moduleSpan);
+        return {
+          fixed: !!roleOverrideOf(place) || keyUnknownOf(place) || registry.crossDuplicates.has(index),
+          width: Number.isFinite(width) && width > 0 ? width : 0
+        };
+      },
+      compatible: (index, role) => {
+        const place = list[index] || {};
+        const series = readPlaceSeries(place, seriesOf).list;
+        return !!series.length && productCodeOf(lookup(role, series, place, true).product) !== null;
+      }
+    }) : new Map();
 
   /* Разбор ОДНОГО места. Вынесен функцией не ради красоты: обход ниже идёт в каноническом
      порядке, а выдача остаётся на входных позициях — с телом «внутри map» это не собрать, не
@@ -924,7 +949,7 @@ function plan(input, deps) {
          второго места нет. ПРЕДУПРЕЖДАЕМ, а не считаем молча выключателем. Обычный (безномерной)
          выключатель сюда не попадает: у его группы cross=false. */
       if (group.cross && group.placeCount === 1) { out.missingReason = GAPS.CROSS_LONELY; return out; }
-      role = roleFor(schemeId, pos, group.placeCount);
+      role = placedRoles.get(index) || roleFor(schemeId, pos, group.placeCount);
       if (!role) { out.missingReason = GAPS.NO_ROLE; return out; }   /* предохранитель, см. isValidPlaceIndex */
     }
     out.role = role;

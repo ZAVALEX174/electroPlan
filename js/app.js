@@ -1833,23 +1833,25 @@ function lightingFor(posts){
     colorKeyOf:item=>EPMechColor.colorKey(item,{keyOf:EPCatalog.facingColorKey}),
     fgOf:item=>(item&&item.functionalGroup)||null,fsgOf:item=>(item&&item.functionalSubgroup)||null
   };
+  /* Пробный и окончательный подбор используют один каталог и критерии. Проба
+     для распределения ролей не добавляет предупреждений о невыбранных вариантах. */
+  const resolveLightingMechanism=({role,series,kind,source})=>{
+    if(kind==="integrated")return EPLightingPlan.resolveReplacement({role,source},mechs,replacementDeps);
+    /* Активные артикулы главнее. Снятые — запас для сохранённых проектов,
+       когда в активных нет ни результата, ни неоднозначного выбора. */
+    return EPCatalogPool.pick(pool=>EPLightingPlan.resolveMechanism({role,series,key:source},pool),mechs,mechsOff,r=>!!r.product||r.ambiguous);
+  };
   const planDeps={
     seriesOf:productSeries,
-    /* Один подбор на две ветки: клавише — ГОЛЫЙ механизм за ней (resolveMechanism), цельному изделию —
-       ЗАМЕНА его артикула изделием нужной роли (resolveReplacement). Роль (число мест) считает общий
-       расчёт и передаёт её сюда — второй копии правила ролей нет. Неоднозначность обеих веток копим
-       единообразно (роль+серия в ключе), интерфейс покажет кандидатов человеку — см. ambiguityHtml. */
-    findMechanism:({role,series,kind,source})=>{
-      if(kind==="integrated"){
-        const rep=EPLightingPlan.resolveReplacement({role,source},mechs,replacementDeps);
-        if(rep.ambiguous)ambiguous.set("i|"+(source&&source.id)+"|"+role,{role,series:productSeries(source),candidates:rep.candidates});
-        return rep.product;
+    probeMechanism:query=>resolveLightingMechanism(query).product,
+    findMechanism:query=>{
+      const {role,series,kind,source}=query;
+      const found=resolveLightingMechanism(query);
+      if(found.ambiguous){
+        const integrated=kind==="integrated";
+        const key=integrated?"i|"+(source&&source.id)+"|"+role:role+"|"+series.join("|");
+        ambiguous.set(key,{role,series:integrated?productSeries(source):series,candidates:found.candidates});
       }
-      /* Двухпроходно (Д2): активные механизмы главнее, снятые — запас. Запас НЕ подключаем, когда
-         среди активных подбор уже однозначен ИЛИ законно неоднозначен (выбор за человеком, а не пробел):
-         иначе снятые механизмы добавились бы в неоднозначность активных. */
-      const found=EPCatalogPool.pick(pool=>EPLightingPlan.resolveMechanism({role,series,key:source},pool),mechs,mechsOff,r=>!!r.product||r.ambiguous);
-      if(found.ambiguous)ambiguous.set(role+"|"+series.join("|"),{role,series,candidates:found.candidates});
       return found.product;
     }
   };
