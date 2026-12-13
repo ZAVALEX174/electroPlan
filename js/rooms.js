@@ -34,7 +34,7 @@
    правку вершин, возвращает то, что app.js продолжает звать по имени. Вызывается один раз из app.js. */
 function attach(ctx){
 const {
-  $,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,persistProject,placePendingAtEvent,
+  drawRoomLines,$,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,persistProject,placePendingAtEvent,
   refreshAfterRoomAssignments,removeEntity,roomAreaM2,roomDisplayArea,roomLabelPoint,roomNamePoint,
   selectEntity,state,toast,updateStatus
 }=ctx;
@@ -204,7 +204,40 @@ function overlapGuardFor(room){
   return {neighbors,polys,opts,base};
 }
 function svgTitle(node,text){const t=document.createElementNS(SVG_NS,"title");t.textContent=text;node.appendChild(t)}
-/* правка делает комнату «ручной»: она переживает повторное авто-определение */
+/* Изменение общей стены проверяем сразу для всех комнат в их НОВОМ положении.
+   До отпускания мыши меняется только SVG, в историю попадёт один целый шаг. */
+function planLineEdit(room,after){
+  const next=EPRoomLineSync.sync(state.rooms,state.roomLines,room.id,room.polygon,after);
+  if(!next.accepted||!next.synced)return null;
+  const opts={tol:EPConfig.roomWeldTol};
+  for(let i=0;i<state.rooms.length;i++){
+    const old=state.rooms[i],current=next.rooms[i];
+    if(old.polygon===current.polygon)continue;
+    const neighbors=state.rooms.filter(r=>r!==old&&r.polygon?.length>=3);
+    if(!neighbors.length)continue;
+    const base=EPRoomOverlap.overlapEach(old.polygon,neighbors.map(r=>r.polygon),opts);
+    const polys=next.rooms.filter((r,j)=>i!==j&&r.polygon?.length>=3).map(r=>r.polygon);
+    if(EPRoomOverlap.overlapGrew(current.polygon,polys,base,opts)>=0)return null;
+  }
+  return next;
+}
+function commitLineEdit(room,next){
+  if(!next){toast("Нельзя изменить этот узел без нарушения границ помещений");return false}
+  const changed=[];
+  next.rooms.forEach((r,i)=>{
+    const original=state.rooms[i];
+    if(original.polygon===r.polygon)return;
+    original.polygon=r.polygon;
+    markRoomEdited(original);
+    if(original!==room)changed.push(original);
+  });
+  relabelContourRooms(changed);
+  state.roomLines=next.lines;
+  drawRoomLines();
+  refreshRoomAfterEdit(room);
+  return true;
+}
+/* Правка делает комнату ручной, она переживает повторное автоопределение. */
 function markRoomEdited(room){room.autoPolygon=false;room.edited=true}
 function refreshRoomAfterEdit(room){
   /* В10: якорь ЭКРАННОЙ таблички — roomLabelPoint (у выпуклых = прежний центроид), а seed (точка
@@ -226,6 +259,11 @@ function deleteVertex(room,index){
   if(!poly||index<0||index>=poly.length)return false;
   if(poly.length<=3){toast("В полигоне должно остаться не менее трёх вершин");return false}
   /* ч.2: снимок соседей/наложения — тот же overlapGuardFor, что у перетаскивания; нет соседей/модуля → null */
+  if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines)){
+    if(!commitLineEdit(room,planLineEdit(room,poly.filter((_,k)=>k!==index))))return false;
+    updateStatus("Вершина удалена · осталось "+room.polygon.length);
+    return true;
+  }
   const g=overlapGuardFor(room);
   if(g){
     const bad=EPRoomOverlap.overlapGrew(poly.filter((_,k)=>k!==index),g.polys,g.base,g.opts);
@@ -290,9 +328,16 @@ function renderVertexHandles(svg,room){
     mid.onpointerdown=e=>{
       if(state.pending)return;   /* В11: в размещении вершину не добавляем — click всплывёт к canvas.onclick и поставит пост */
       e.preventDefault();e.stopPropagation();
-      poly.splice(i+1,0,{x:(p.x+next.x)/2,y:(p.y+next.y)/2});
-      markRoomEdited(room);refreshRoomAfterEdit(room);
-      updateStatus(`Вершина добавлена · всего ${poly.length}`);
+      const midPoint={x:(p.x+next.x)/2,y:(p.y+next.y)/2};
+      if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines)){
+        const after=poly.slice();
+        after.splice(i+1,0,midPoint);
+        if(!commitLineEdit(room,planLineEdit(room,after)))return;
+      }else{
+        poly.splice(i+1,0,midPoint);
+        markRoomEdited(room);refreshRoomAfterEdit(room);
+      }
+      updateStatus(`Вершина добавлена · всего ${room.polygon.length}`);
     };
     svg.appendChild(mid);
   });
@@ -328,7 +373,9 @@ function dragVertex(room,index,startEvent){
   const pg=svg.querySelector(`polygon[data-room-id="${room.id}"]`);
   const handle=svg.querySelectorAll(".vertex-handle")[index];
   const point=room.polygon[index];
-  const guard=overlapGuardFor(room);   /* ч.2: снимок соседей/наложения на начало жеста — для зажима */
+  const linked=room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines);
+  let preview=null;
+  const guard=linked?null:overlapGuardFor(room);   /* ч.2: снимок соседей/наложения на начало жеста — для зажима */
   let moved=false;   /* К13: было ли реальное перетаскивание — отличаем от чистого щелчка (только выделение) */
   const apply=e=>{
     /* Поле бесконечное: по краям блока не зажимаем. Координаты — через единое clientToWorld (учитывает
@@ -336,6 +383,20 @@ function dragVertex(room,index,startEvent){
        Ч.2: если желаемая точка заводит контур в соседнюю комнату — вершина упирается в её границу
        (ближайшая допустимая позиция от уже принятой точки, бисекцией), наложение не растёт. */
     const w=clientToWorld(e.clientX,e.clientY);
+    if(linked){
+      const after=room.polygon.slice();
+      after[index]=w;
+      const next=planLineEdit(room,after);
+      if(!next)return;
+      preview=next;
+      drawRoomLines(next.lines);
+      const polygons=svg.querySelectorAll(".room-poly");
+      next.rooms.filter(r=>r.polygon?.length>=3).forEach((r,i)=>{
+        polygons[i].setAttribute("points",r.polygon.map(p=>p.x+","+p.y).join(" "));
+      });
+      if(handle){handle.setAttribute("cx",w.x);handle.setAttribute("cy",w.y)}
+      return;
+    }
     const pos=guard?EPRoomOverlap.clampVertexMove(room.polygon,index,w,guard.polys,guard.base,guard.opts):w;
     point.x=pos.x;
     point.y=pos.y;
@@ -345,15 +406,27 @@ function dragVertex(room,index,startEvent){
   const move=e=>{moved=true;apply(e)};
   const up=()=>{
     document.removeEventListener("pointermove",move);document.removeEventListener("pointerup",up);
+    if(linked)document.removeEventListener("pointercancel",cancel);
     endGesture();   /* Б4 п.3: вершину отпустили — снова разрешаем шаг; refreshRoomAfterEdit его и зафиксирует */
     /* К13: чистый щелчок (без движения) только ВЫДЕЛЯЕТ вершину — комнату не метим изменённой и НЕ
        перерисовываем (renderRooms снял бы выделение/подсветку). Контур фиксируем лишь при реальном
        перетаскивании — поведение переноса прежнее. */
     if(!moved)return;
-    markRoomEdited(room);refreshRoomAfterEdit(room);
+    if(linked){
+      if(!commitLineEdit(room,preview))return;
+    }else{
+      markRoomEdited(room);refreshRoomAfterEdit(room);
+    }
     const m2=roomAreaM2(room);
     updateStatus(m2?`Контур изменён · площадь ${formatArea(m2)}`:"Контур комнаты изменён");
   };
+  const cancel=()=>{
+    moved=false;
+    up();
+    drawRoomLines();
+    renderRooms();
+  };
+  if(linked)document.addEventListener("pointercancel",cancel);
   beginGesture();   /* Б4 п.3: пошло перетаскивание вершины — промежуточные положения в историю не пишем */
   document.addEventListener("pointermove",move);document.addEventListener("pointerup",up);
   /* К13: позицию вершины НЕ трогаем на старте (прежний move(startEvent) сразу подтягивал её под

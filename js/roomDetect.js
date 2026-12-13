@@ -321,11 +321,11 @@ function clearRoomLines(){
   refreshAfterRoomAssignments(()=>{drawRoomLines();renderRooms()}, scheduleSave);
   toast("Разметка помещений очищена");
 }
-function drawRoomLines(){
+function drawRoomLines(lines=state.roomLines){
   const svg=$("markupSvg");if(!svg)return;
   svg.innerHTML="";
   const interactive=state.tool==="delete";   /* удаление отдельной линии — только инструментом «Удалить» */
-  state.roomLines.forEach(w=>{
+  lines.forEach(w=>{
     if(interactive){
       const hit=document.createElementNS(SVG_NS,"line");
       hit.setAttribute("x1",w.a.x);hit.setAttribute("y1",w.a.y);hit.setAttribute("x2",w.b.x);hit.setAttribute("y2",w.b.y);

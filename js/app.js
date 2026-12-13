@@ -3137,7 +3137,9 @@ async function restoreProject(){
   state.walls=p.walls||[];state.autoWalls=p.autoWalls||[];
   /* старые проекты без разметки и без флага видимости открываются штатно:
      roomLines → [], planVisibility → "show" (обратная совместимость) */
-  state.roomLines=p.roomLines||[];state.planVisibility=p.planVisibility||"show";
+  state.roomLines=p.roomLines||[];
+  if(state.roomLines.length)state.roomLines=EPRoomLineRepair.repair(state.rooms,state.roomLines);
+  state.planVisibility=p.planVisibility||"show";
   /* угол поворота подложки (Б3, ч.1): старый проект поля не несёт → normalizeAngle(undefined)=null
      → 0 (подложка без поворота). Битое значение из ручной правки тоже свернётся к 0. */
   state.planRotation=EPPlanRotate.normalizeAngle(p.planRotation)||0;
@@ -4572,6 +4574,7 @@ const {copyPosts,pastePosts,copyBufferFilled}=EPPostCopyUi.attach({
    refreshAfterRoomAssignments), relabelContourRooms (restoreProject — миграция открываемого проекта),
    updateRoomLabelText (flushRoomDraft). Правку вершин attach держит внутри — её зовёт только renderRooms. */
 const {renderRooms,relabelContourRooms,updateRoomLabelText,tryDeleteSelectedVertex}=EPRooms.attach({
+  drawRoomLines,
   $,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,persistProject,placePendingAtEvent,
   refreshAfterRoomAssignments,removeEntity,roomAreaM2,roomDisplayArea,roomLabelPoint,roomNamePoint,
   selectEntity,state,toast,updateStatus

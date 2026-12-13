@@ -1052,7 +1052,9 @@
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
 <script src="js/postBuilder.js?v=20261213.1"></script>
-<script src="js/rooms.js?v=20261101.1"></script>
+<script src="js/roomLineRepair.js?v=20261213.2"></script>
+<script src="js/roomLineSync.js?v=20261213.2"></script>
+<script src="js/rooms.js?v=20261213.2"></script>
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
@@ -1066,7 +1068,7 @@
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
      EPRoomDetect.attach(ctx) ДО EPCanvasInput.attach (тот берёт из него addRoomLinePoint). -->
-<script src="js/roomDetect.js?v=20261205.1"></script>
+<script src="js/roomDetect.js?v=20261213.2"></script>
 <script src="js/history.js?v=20261205.1"></script>
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
@@ -1110,6 +1112,6 @@
 <script src="js/workspacePanels.js?v=20261206.3"></script>
 <script src="js/lightingGroupEdits.js?v=20261207.1"></script>
 <script src="js/lightingGroupsEditor.js?v=20261207.1"></script>
-<script src="js/app.js?v=20261213.1"></script>
+<script src="js/app.js?v=20261213.2"></script>
 </body>
 </html>
