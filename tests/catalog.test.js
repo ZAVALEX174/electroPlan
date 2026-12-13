@@ -214,6 +214,24 @@ test("moduleFace: битый прямоугольник → null (нулевая
   assert.equal(moduleFace({ faceRect: { left: 60, top: 5, width: 60, height: 80 } }), null, "left+width>100 → null");
   assert.equal(moduleFace({ faceRect: [10, 10] }), null, "неполный массив → null");
 });
+test("moduleFace: старый кроп детальных JPG LINEA не срезает края лицевой панели", () => {
+  for (const suffix of ["B", "C", "G"]) {
+    for (const base of ["30208", "30234"]) {
+      const code = `${base}.${suffix}`;
+      const item = { code, imageUrl: `img/catalog/${code}.jpg`, faceRect: [6.6, 19.6, 86.9, 75] };
+      const face = moduleFace(item);
+      assert.ok(face.top <= 5 && face.top + face.height >= 93, code);
+      assert.ok(face.left <= 8 && face.left + face.width >= 91, code);
+    }
+  }
+});
+test("moduleFace: замена фото в прайсе не наследует ручную разметку встроенного JPG", () => {
+  const faceRect = { left: 20, top: 20, width: 60, height: 60 };
+  const item = { code: "30208.B", imageUrl: "img/catalog/30208.B.jpg", faceRect };
+  for (const url of ["https://example.test/30208.B.jpg", "img/catalog/30208.B.webp"]) {
+    assert.deepEqual(moduleFace({ ...item, detailImageUrl: url }), faceRect);
+  }
+});
 test("moduleFace: JSON-строкой (как из хранилища) разбирается", () => {
   assert.deepEqual(moduleFace({ faceRect: JSON.stringify({ left: 6.5, top: 8, width: 87, height: 84 }) }),
     { left: 6.5, top: 8, width: 87, height: 84 });

@@ -181,13 +181,14 @@ function builderDom() {
   return dom;
 }
 
-function renderCatalog(query) {
+function renderCatalog(query, { items = controlLight("Arke"), free = 8, maxPostCap = 8, replaced = null } = {}) {
   const dom = builderDom();
-  const arke = controlLight("Arke");
-  const state = { builder: { query, openSections: new Set(["управление светом"]), target: { mode: "add" }, slots: [] } };
+  const target = replaced ? { mode: "replace", index: 0 } : { mode: "add" };
+  const slots = replaced ? [{ id: replaced.id }] : [];
+  const state = { builder: { query, openSections: new Set(["управление светом"]), target, slots } };
   const ctx = {
     $: dom.$, state,
-    builderCtx: { frameMissing: false, mechs: arke, remaining: 8, maxPostCap: 8, addMax: 8, frame: null },
+    builderCtx: { frameMissing: false, mechs: items, remaining: free, maxPostCap, addMax: free, frame: null },
     product,
     mechanismSpan: EPCatalog.mechanismSpan,
     spanForFrame: () => item => EPCatalog.mechanismSpan(item),
@@ -220,4 +221,22 @@ test("C: поиск «19104» НЕ сворачивает — карточка 1
   const ch = byCode("19104.B");
   assert.ok(html.includes(`data-pick="${ch.id}"`), "19104.B найден как отдельная карточка");
   assert.ok(!html.includes(EPAxialCard.CAPTION), "при поиске подпись осевой свёртки не появляется");
+});
+
+test("каталог LINEA сохраняет порядок 1М/2М при заполнении и меняет доступность при замене", () => {
+  const narrow = byCode("31000.B");
+  const wide = byCode("31000.2B");
+  const items = [narrow, wide];
+  const cards = html => Array.from(
+    html.matchAll(/data-pick="(\d+)"( disabled)?/g),
+    ([, id, disabled]) => [product(id).code, Boolean(disabled)]
+  );
+  for (const [free, replaced, expected] of [
+    [2, null, [["31000.2B", false], ["31000.B", false]]],
+    [1, null, [["31000.2B", true], ["31000.B", false]]],
+    [0, null, [["31000.2B", true], ["31000.B", true]]],
+    [0, narrow, [["31000.2B", false], ["31000.B", false]]]
+  ]) {
+    assert.deepEqual(cards(renderCatalog("31000", { items, free, maxPostCap: 3, replaced })), expected);
+  }
 });

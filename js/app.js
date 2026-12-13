@@ -383,16 +383,13 @@ function assembledPostSpec(post,{size="md",articles=true,rotatable=false}={},lig
     name:articles?frame.name:EPOfferOptions.itemText(frame.name,false,frame.code),code:articles?frame.code:"",imageUrl:productImage(frame,{detail:true}),standard:frame.standard,
     /* У кнопочной накладки прорези упорядочиваем правилом раскладки (ряд → слева направо, ряды → сверху
        вниз), чтобы слоты ячеек ложились в прорези по порядку. У прочих накладок — окна как есть. */
+    vertical:typeof EPFrameOrientation!=="undefined"&&EPFrameOrientation.isVertical(frame),
     opening:frameOpening(frame,count),windows:btn?EPButtonFrame.orderWindows(frameOpenings(frame,count)):frameOpenings(frame,count)
   }:null;
   return {size,frame:frameSpec,rows,rotate};
 }
 const assembledPostHtml=(post,opts={},light)=>EPPostImage.buildHtml(assembledPostSpec(post,opts,light),{esc});
-/* Превью окна поста (Б8-д ч.2): та же EPPostImage, но С РАЗРЕШЁННЫМ поворотом (rotatable) и флагом
-   вертикальности ИЗ ЧЕРНОВИКА окна. Черновик (builderPostDraft) поля verticalLayout не несёт, а отметка
-   живёт в state.builder.verticalFrame — подставляем её, чтобы превью крутилось сразу, ещё до сохранения
-   поста (как и прочие черновиковые поля превью). postBuilder.js не трогаем — флаг идёт через эту обёртку,
-   которую app.js кладёт в ctx окна поста (единственный потребитель rotatable в окне). */
+/* Превью окна поста разрешает поворот. Для вызова без флага берём ориентацию из черновика. */
 const builderAssembledPostHtml=(post,opts={},light)=>assembledPostHtml(
   Object.assign({},post,{verticalLayout:post&&post.verticalLayout!==undefined?post.verticalLayout:state.builder.verticalFrame}),
   Object.assign({rotatable:true},opts),light);

@@ -466,7 +466,7 @@ function buildHtml(spec, deps) {
   /* Режим фото — только когда есть фото+измеренное окно (photoReady) И это окно ФИЗИЧЕСКИ вмещает
      модули (windowsHoldModules): недостоверно снятое детектором окно сплющило бы клавиши в
      невидимую полоску (винтажные накладки), поэтому уводим накладку на честную схему-фолбэк. */
-  const stage = photoReady(frame) && windowsHoldModules(frame.opening, rows, frame.windows)
+  const stage = photoReady(frame) && windowsHoldModules(frame.opening, rows, frame.windows, frame.vertical)
     ? photoStage(frame, rows, s, sizeKey, modulesWide, esc)
     : schemaStage(frame, rows, s, sizeKey, modulesWide, esc);
 
@@ -560,10 +560,11 @@ function postWindows(opening, rows, windows) {
    модули сплющиваются ниже MIN_WINDOW_FILL от истинной пропорции — окно недостоверно, buildHtml
    уводит такую накладку на схему-фолбэк, где клавиши видны. splitOpening-раскладку не проверяем:
    она пропорциональна по построению (см. константы выше). Чистая — под тесты. */
-function windowsHoldModules(opening, rows, windows) {
+function windowsHoldModules(opening, rows, windows, vertical = false) {
   const o = normalizeOpening(opening);
   const pw = postWindows(o, rows, windows);
-  if (!pw.measured) return true;
+  // Разбиение примерного общего окна идёт по горизонтали. Для вертикальной накладки нужны все окна.
+  if (!pw.measured) return !vertical;
   /* аспект фото — как в photoStage: измеренный из окна накладки, иначе угаданный из opening */
   const w = (Array.isArray(windows) ? windows.find(x => x && Number(x.aspect) > 0) : null);
   const aspect = w ? Number(w.aspect) : (o.aspect > 0 ? o.aspect : 1);
@@ -759,6 +760,11 @@ function photoStage(frame, rows, s, sizeKey, modulesWide, esc) {
    (в режиме фото он уже на фотографии). Разбиение на посты сохраняется, как и в режиме фото.
    Пластина — цвета накладки (pal), клавиши — своего цвета (тем же moduleKey, что и в фото). */
 function schemaStage(frame, rows, s, sizeKey, modulesWide, esc) {
+  // У вертикальной накладки окна идут столбиком, а модули внутри каждого окна — в ряд.
+  if (frame.vertical) {
+    rows = rows.flatMap(row => (row.posts || []).map(post => ({ posts: [post] })));
+    modulesWide = rows.reduce((max, row) => Math.max(max, capOf(row.posts[0])), 1);
+  }
   const pal = itemColor(frame.name, frame.color);
   const seam = KEY_SEAM[sizeKey] || KEY_SEAM.md;
   const radius = KEY_RADIUS[sizeKey] || KEY_RADIUS.md;

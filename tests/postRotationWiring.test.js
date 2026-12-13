@@ -112,3 +112,55 @@ test("(D) явный verticalLayout поста главнее черновика
   const { calls } = runBuilderWrapper({ frameId: 1, verticalLayout: false }, {}, undefined, true);
   assert.equal(calls[0].p.verticalLayout, false, "сохранённый флаг поста не затирается черновиком");
 });
+
+test("лист из конструктора LINEA Reflex использует текущую ориентацию и подсветку черновика", () => {
+  const frame = byCode("30654.40");
+  const key = stand.loadVimarCatalog().products.find(p => p.code === "31000.B");
+  const saved = { id: "reflex", frameId: frame.id, roomId: "room", height: 1100, verticalLayout: false };
+  const dom = stand.makeDom();
+  dom.$("postFrameSelect").value = String(frame.id);
+  const backlight = { enabled: true, color: "Белая", voltage: "110-250V" };
+  let printed;
+  const ctx = {
+    $: dom.$, state: { posts: [saved], builder: { editingPlacedId: saved.id, verticalFrame: true, backlight } },
+    EPPosts, frameProduct: () => frame, builderWallType: () => "solid",
+    EPBuilderSlots: { toPost: () => ({ mechanismIds: [key.id] }) },
+    projectPostsWithBuilder: () => [], lightingFor: () => null, lightingHtml: () => "",
+    buildPostSheet: post => { printed = post; return {}; },
+    openInstallSheet: () => {}, installSheetOptions: () => ({})
+  };
+  stand.run(["builderPostDraft", "installSheetForBuilder"], ctx)();
+  assert.equal(printed.frameId, frame.id);
+  assert.equal(printed.roomId, saved.roomId);
+  assert.equal(printed.height, saved.height);
+  assert.deepEqual(printed.mechanismIds, [key.id]);
+  assert.equal(printed.backlight, backlight);
+  assert.equal(rotateOf(frame, printed, { rotatable: true }), true);
+  assert.equal(saved.verticalLayout, false);
+});
+
+test("запасная схема LINEA 30645.00 ставит окна сверху вниз со старыми данными без verticalLayout", () => {
+  const EPPostImage = require("../js/postImage.js");
+  const EPFrameOrientation = require("../js/frameOrientation.js");
+  const options = { rotatable: true };
+  for (const [code, vertical] of [["30643.00", false], ["30645.00", true]]) {
+    const frame = { ...byCode(code), standard: "DE" };
+    const standSpec = stand.run("assembledPostSpec", {
+      frameProduct: () => frame, product: () => null, EPPosts, EPEstimate,
+      lightingRowsFor: () => [], projectLighting: () => ({}), mechanismSpan: EPCatalog.mechanismSpan,
+      productImage: () => "", moduleFace: () => null, frameSlotCount: EPCatalog.frameSlotCount,
+      frameOpening: () => null, frameOpenings: () => [], EPPostRotation, EPFrameOrientation
+    })({ frameId: frame.id, mechanismIds: [] }, options);
+    const html = EPPostImage.buildHtml(standSpec);
+    const [, width, heightPercent] = /width:(\d+)px;max-width:100%"><div style="position:relative;padding-top:([\d.]+)%/.exec(html);
+    assert.equal(Number(heightPercent) > 100, vertical, `геометрия пластины ${code}, ширина ${width}px`);
+    assert.equal((html.match(/data-ep="cell"/g) || []).length, 4);
+    assert.equal((html.match(/data-ep="impost"/g) || []).length, 1);
+    assert.doesNotMatch(html, /rotate\(90deg\)/);
+    if (vertical) {
+      standSpec.frame.imageUrl = "img/catalog/30645.00.jpg";
+      standSpec.frame.windows = [{ left: 24.8, top: 12.2, width: 49.6, height: 32.4, aspect: 0.554 }];
+      assert.equal(EPPostImage.buildHtml(standSpec), html, "неполные измерения тоже используют вертикальную схему");
+    }
+  }
+});

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261207.1">
+  <link rel="stylesheet" href="css/styles.css?v=20261213.1">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -870,6 +870,13 @@
             <option value="4">Общий вид и 4 фрагмента</option>
           </select>
         </label>
+        <label class="field">Обозначения постов
+          <select id="installSheetSymbols">
+            <option value="numbers">Только номера</option>
+            <option value="plan">Номера и значки на плане</option>
+            <option value="table">Номера на плане, значки в таблице</option>
+          </select>
+        </label>
       </div>
       <small class="hint-line" id="installSheetPlanHint" hidden>«План с номерами» и «Сводная спецификация» — только в листе на весь проект; для листа одного поста из окна они недоступны.</small>
     </div>
@@ -918,7 +925,7 @@
 <script src="js/confirmRepeat.js?v=20260828.4"></script>
 <script src="js/placeDblClick.js?v=20261003.1"></script>
 <script src="js/seriesMatch.js?v=20261018.2"></script>
-<script src="js/catalog.js?v=20261019.1"></script>
+<script src="js/catalog.js?v=20261204.1"></script>
 <!-- Чистый модуль (ни DOM, ни state): подбор механизма по группе света и схеме электрики.
      Считается по ВСЕМУ проекту, результат отдаётся в состав поста, поэтому грузится до postfit/posts. -->
 <script src="js/lightingRolePlacement.js?v=20261207.2"></script>
@@ -961,7 +968,7 @@
 <!-- Окно выбора состава листа монтажника (К11-3в): модалка #installSheetWindowModal — галочки, готовые
      наборы и свои слоты. Своя у листа, не общая с КП. Грузится ДО app.js, который поднимает её
      EPInstallSheetWindow.create(...) и даёт открывалку кнопкам «Лист монтажника» (шапка и окно поста). -->
-<script src="js/installSheetWindow.js?v=20261206.1"></script>
+<script src="js/installSheetWindow.js?v=20261213.1"></script>
 <script src="js/docRequisites.js?v=20261106.1"></script>
 <script src="js/estimate.js?v=20261107.1"></script>
 <!-- Блок денежных итогов + оговорка о неполноте — ОДНА вёрстка на КП и экспликацию (§7.1, владелец 05.11
@@ -989,11 +996,13 @@
 <!-- Поворот картинки поста на 90° при вертикальном расположении (Б8-д ч.2): правило «надо ли поворачивать»
      (зовёт frameOrientation) и вёрстка поворота. До postImage/explodedView/docs/app — они его зовут. -->
 <script src="js/postRotation.js?v=20261112.1"></script>
-<script src="js/postImage.js?v=20261112.1"></script>
+<script src="js/postImage.js?v=20261213.1"></script>
 <script src="js/explodedView.js?v=20261113.1"></script>
 <script src="js/planRotate.js?v=20261004.2"></script>
 <script src="js/planUnderlay.js?v=20261205.1"></script>
-<script src="js/planLabels.js?v=20261206.1"></script>
+<script src="js/installSymbols.js?v=20261213.1"></script>
+<script src="js/installSymbolLayout.js?v=20261213.1"></script>
+<script src="js/planLabels.js?v=20261213.1"></script>
 <script src="js/installPlan.js?v=20261206.1"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
@@ -1042,12 +1051,12 @@
      «висящего» промиса и провязка кнопок. Вынесена из app.js (И1). Грузится ДО app.js, который
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
-<script src="js/postBuilder.js?v=20261207.1"></script>
+<script src="js/postBuilder.js?v=20261213.1"></script>
 <script src="js/rooms.js?v=20261101.1"></script>
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
-<script src="js/docs.js?v=20261206.1"></script>
+<script src="js/docs.js?v=20261213.1"></script>
 <!-- Ввод на холсте (клики, перенос объектов, панорама, зум колесом): trackDrag, makeDraggable,
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
@@ -1101,6 +1110,6 @@
 <script src="js/workspacePanels.js?v=20261206.3"></script>
 <script src="js/lightingGroupEdits.js?v=20261207.1"></script>
 <script src="js/lightingGroupsEditor.js?v=20261207.1"></script>
-<script src="js/app.js?v=20261207.2"></script>
+<script src="js/app.js?v=20261213.1"></script>
 </body>
 </html>

@@ -387,7 +387,7 @@ function captureSheetPost(thermoSensor) {
     openInstallSheet: () => {}, lightingHtml: () => "", toast: () => {},
     installSheetOptions: () => ({})   // К11-3в: галочки листа; здесь важен только состав поста
   };
-  stand.run("installSheetForBuilder", ctx)();
+  stand.run(["builderPostDraft", "installSheetForBuilder"], ctx)();
   return captured;
 }
 

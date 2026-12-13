@@ -114,7 +114,7 @@ function builderRun() {
     companyLogo: () => "", esc,
     EPInstallSheet, EPInstallSheetOptions, EP_DATA: { settings: { assemblyView: "exploded" } }
   };
-  stand.run(["openInstallSheet", "installSheetForBuilder"], ctx)();
+  stand.run(["openInstallSheet", "builderPostDraft", "installSheetForBuilder"], ctx)();
   return { written, rec };
 }
 

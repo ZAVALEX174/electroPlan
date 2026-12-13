@@ -455,6 +455,7 @@ function buildHtml(spec, deps, preparedLayout) {
     + links
     + names
     + (s.clipFrame ? "</div>" : "")
+    + (deps?.drawSymbols ? deps.drawSymbols(L) : "")
     + badges
     + captions
     + `</div></div>`

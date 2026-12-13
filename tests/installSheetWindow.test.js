@@ -184,6 +184,7 @@ function makeWindow(initialOptions, prefsStore) {
     installSheetWindowClose: node({}),
     installSheetWindowOpen: node({}),
     installSheetPlanLayoutField: node({}),
+    installSheetSymbols: node({ value: "numbers" }),
     installSheetPlanLayout: node({ value: "0" }),
     installSheetPlanHint: node({ hidden: true })
   };
@@ -230,17 +231,19 @@ test("C: готовый набор применяется к проекту", ()
 test("C: «Открыть лист» печатает текущий выбор и закрывает окно", () => {
   const w = makeWindow(EPInstallSheetOptions.preset("client"));
   let printed;
-  w.win.open({ target: "project", print: count => { printed = count; } });
+  w.win.open({ target: "project", print: (count, mode) => { printed = [count, mode]; } });
   w.nodes.installSheetPlanLayout.value = "4";
+  w.nodes.installSheetSymbols.value = "table";
   assert.ok(w.nodes.installSheetWindowModal.classList.contains("open"), "окно открылось");
   w.nodes.installSheetWindowOpen.onclick();
-  assert.equal(printed, 4, "выбраны четыре фрагмента");
+  assert.deepEqual(printed, [4, "table"], "выбраны четыре фрагмента");
   assert.ok(!w.nodes.installSheetWindowModal.classList.contains("open"), "окно закрылось");
 });
 
 test("C: режим одного поста гасит «План с номерами» (у листа одного поста плана нет)", () => {
   const w = makeWindow(EPInstallSheetOptions.preset("builder"));
   w.win.open({ target: "post", print: () => {} });
+  assert.equal(w.nodes.installSheetSymbols.disabled, true);
   assert.equal(w.inputs.plan.disabled, true, "в режиме поста «План» неактивна");
   assert.equal(w.nodes.installSheetPlanHint.hidden, false, "подсказка про недоступный план показана");
   w.win.open({ target: "project", print: () => {} });

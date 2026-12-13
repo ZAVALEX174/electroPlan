@@ -333,6 +333,18 @@ function frameOpenings(item, count) {
   return one ? [one] : null;
 }
 
+/* Ручная разметка детальных JPG LINEA. Автообрезка по пропорции модуля
+   срезала верх гнезда 30208 и часть панели 30234. Ключ — путь фото:
+   у другого изображения того же артикула могут быть другие поля. */
+const localFaceRects = new Map([
+  ["img/catalog/30208.B.jpg", [6, 4, 88, 90]],
+  ["img/catalog/30208.C.jpg", [6, 4, 88, 90]],
+  ["img/catalog/30208.G.jpg", [6, 4, 88, 90]],
+  ["img/catalog/30234.B.jpg", [8, 3, 83, 91]],
+  ["img/catalog/30234.C.jpg", [8, 3, 83, 91]],
+  ["img/catalog/30234.G.jpg", [8, 3, 83, 91]]
+]);
+
 /* ЛИЦЕВОЙ прямоугольник механизма → {left,top,width,height} в % ДЕТАЛЬНОГО фото, или null.
    Значения снимаются детектором (tools/detect-faces.mjs → catalog-vimar-faces.js) и подмешиваются
    в js/data.js полем faceRect. По этому прямоугольнику postImage обрезает фото механизма ровно под
@@ -343,7 +355,8 @@ function frameOpenings(item, count) {
    отсутствующее фото. Принимаем и объект {left,top,width,height}, и массив [l,t,w,h] (как в
    генерируемом файле), и JSON-строку — чтобы не зависеть от формы хранения. */
 function moduleFace(item) {
-  let r = item?.faceRect ?? item?.face_rect ?? item?.face;
+  let r = localFaceRects.get(productImage(item, { detail: true }))
+    ?? item?.faceRect ?? item?.face_rect ?? item?.face;
   if (typeof r === "string") { try { r = JSON.parse(r); } catch { r = null; } }
   if (Array.isArray(r)) r = { left: r[0], top: r[1], width: r[2], height: r[3] };
   if (!r || typeof r !== "object") return null;

@@ -607,6 +607,7 @@ function builderPostDraft(frame){
        (через EPPosts.postBacklight) читает проектную настройку, ровно как у сохранённого поста
        без переопределения. */
     backlight:state.builder.backlight,
+    verticalLayout:!!state.builder.verticalFrame,
     /* Решение по термодатчику — из ЧЕРНОВИКА окна (К5б): «Стоимость поста» и состав обязаны показать
        выбор «без датчика» сразу, а не после сохранения. Поле несёт ТОЛЬКО явное "off" (как у поста);
        "on" → поля нет → sensorsEnabled по умолчанию добавляет датчик. */
@@ -1323,9 +1324,6 @@ function renderBuilderCatalog(){
       :'<div class="catalog-empty">Каталог механизмов не загружен — проверьте, что прайс подключён.</div>';
     return;
   }
-  if(!replacing&&!builderCtx.remaining){
-    host.innerHTML='<div class="catalog-empty">Все модули рамки заняты. Чтобы поменять элемент, нажмите «Заменить» в нужном модуле слева.</div>';return;
-  }
   /* К14 ч.2: раздел «Клавиша» режем на простые клавиши (узкую/широкую/3М на цвет — остаются в
      «Клавиша») и клавиши с символами/диффузором (уходят в свёрнутый «Клавиши с символами» сразу
      после «Клавиша», порядок задан в EPCatalogSections.DEFAULT_ORDER). Признак «простая ли» — один,
@@ -1350,11 +1348,9 @@ function renderBuilderCatalog(){
       idOf:item=>item&&item.id
     });
   builderAxialReps=axial.repIds;
+  const spanOf=(typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan))(builderCtx.frame);
   const result=EPCatalogSections.build(axial.items,{
-    /* Ширина для ФИЛЬТРА по оставшемуся месту — с учётом накладки (К12 ч.4) через spanForFrame: клавиша
-       22751 занимает одну прорезь, как любой 1-модульный механизм (spanIn тождествен), и прячется, лишь
-       когда свободных прорезей нет. Подпись «1 модуль» ниже (productCardHtml) — «голая», свойство изделия. */
-    spanOf:(typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan))(builderCtx.frame),maxSpan,query:state.builder.query,
+    query:state.builder.query,
     /* Клавиша с символом/диффузором → отдельный раздел; простая и все прочие товары — по своей группе. */
     groupOf:item=>{
       const g=item&&item.functionalGroup;
@@ -1372,15 +1368,13 @@ function renderBuilderCatalog(){
   }
   host.innerHTML=result.sections.map(section=>{
     const open=openAll||state.builder.openSections.has(section.key);
-    const hidden=section.hiddenBySpan?` · скрыто ${section.hiddenBySpan}`:"";
     const body=open
-      ? `<div class="catalog-grid">${section.items.map(productCardHtml).join("")||'<div class="catalog-empty">Все товары раздела шире свободного места.</div>'}</div>`
-        +(section.hiddenBySpan?`<div class="catalog-note">Скрыто ${section.hiddenBySpan} — шире свободного места (${esc(moduleWord(maxSpan))}).</div>`:"")
+      ? `<div class="catalog-grid">${section.items.map(item=>productCardHtml(item,spanOf(item)>maxSpan)).join("")}</div>`
       : "";
     return `<section class="catalog-section">
       <button type="button" class="catalog-section-head" aria-expanded="${open?"true":"false"}" data-section="${esc(section.key)}">
         <span><span class="caret" aria-hidden="true">${open?"▾":"▸"}</span>${esc(section.label)}</span>
-        <span class="catalog-section-count">${section.items.length}${esc(hidden)}</span>
+        <span class="catalog-section-count">${section.items.length}</span>
       </button>${body}</section>`;
   }).join("");
   bindProductPictureFallbacks(host);
@@ -1389,24 +1383,23 @@ function renderBuilderCatalog(){
     if(state.builder.openSections.has(key))state.builder.openSections.delete(key);else state.builder.openSections.add(key);
     renderBuilderCatalog();
   });
-  host.querySelectorAll("[data-pick]").forEach(button=>button.onclick=()=>pickBuilderProduct(Number(button.dataset.pick)));
+  host.querySelectorAll("[data-pick]:enabled").forEach(button=>button.onclick=()=>pickBuilderProduct(Number(button.dataset.pick)));
 }
 /* Карточка товара: крупное фото (detail — тот же кадр, что во взрыв-схеме), артикул, название,
    модульность и цена. Фото есть у 296 механизмов из 435 — у остальных productPicture рисует
    значок-фолбэк, высота бокса задана в CSS, поэтому сетка не рвётся. */
-function productCardHtml(item){
+function productCardHtml(item,unavailable=false){
   /* Карточка-представитель свёрнутой осевой группы (К14 ч.3) несёт подпись: роль выберет схема. */
   const badge=isBareMechanism(item)?'<span class="product-card-badge">подставляется расчётом</span>'
     :builderAxialReps.has(item.id)?`<span class="product-card-badge product-card-axial">${esc(EPAxialCard.CAPTION)}</span>`:"";
-  return `<button type="button" class="product-card" data-pick="${item.id}" title="${esc(item.name||"")}">
+  return `<button type="button" class="product-card" data-pick="${item.id}"${unavailable?" disabled":""} title="${esc(item.name||"")}${unavailable?" · Не хватает места в накладке":""}">
     ${productPicture(item,{detail:true,label:item.name})}
     <span class="product-card-code">${esc(item.code||"без артикула")}</span>
     <span class="product-card-name">${esc(item.name||"Без названия")}</span>${badge}
     <span class="product-card-meta"><span>${esc(moduleWord(mechanismSpan(item)))}</span><b>${productMoney(item)}</b></span>
   </button>`;
 }
-/* Пустой результат поиска объясняет ПРИЧИНУ отсева тем же кодом, что и раньше объяснял её в
-   выпадающем списке (resolveMissingMechanism): другая серия либо шире свободного места. */
+/* Пустой результат поиска объясняет причину несовместимости через resolveMissingMechanism. */
 function emptyCatalogHtml(){
   const query=state.builder.query;
   if(!query)return "В каталоге нет механизмов, подходящих к этой накладке.";
@@ -1450,7 +1443,7 @@ function pickBuilderProduct(id){
   }else{
     /* ДОБАВЛЕНИЕ ограничиваем оставшимся местом С УЧЁТОМ накладки (К12 ч.4): клавиша занимает свои
        прорези по spanForFrame, и добавить сверх свободных прорезей нельзя (в 22684.4 встают четыре
-       клавиши 22751, пятая уже нет). Её карточку обычно и так прячет фильтр каталога (spanForFrame), но
+       клавиши 22751, пятая уже нет). Её карточка уже отключена в каталоге, но
        прямой вызов (тест/горячая клавиша) не должен переполнять пост. Старые посты этим НЕ режутся: сюда
        приходит только НОВОЕ добавление, а загрузка старого поста идёт мимо pickBuilderProduct (fromPost →
        renderBuilder). remaining не посчитан (прямой тест без builderCtx) → гейт пропускаем, прежнее поведение. */
@@ -1860,21 +1853,7 @@ function installSheetForBuilder(){
     return;
   }
   const placed=state.builder.editingPlacedId?state.posts.find(x=>x.id===state.builder.editingPlacedId):null;
-  const fields=EPBuilderSlots.toPost(state.builder.slots);
-  const post={id:placed?placed.id:"builder-draft",number:placed?placed.number:"—",
-    frameId:Number(selectedFrameId),
-    mechanismIds:[...fields.mechanismIds],keyGroups:[...fields.keyGroups],
-    keyCrossNumbers:[...fields.keyCrossNumbers],keyMechanisms:[...fields.keyMechanisms],flatHalves:fields.flatHalves,
-    roomId:placed?placed.roomId:null,height:placed?.height,purpose:placed?.purpose,
-    /* Тип стены — из черновика окна: лист монтажника обязан назвать ту коробку, что видна
-       в составе поста рядом, а не ту, что записана в проекте (правка ещё не сохранена). */
-    wallType:builderWallType(),
-    /* Решение по термодатчику — из ЧЕРНОВИКА окна (К5б/К5в), ровно как тип стены: лист из окна обязан
-       показать обвязку ВЫБРАННОГО состояния. Без этого поля sensorsEnabled считает пост «с датчиком» и
-       у поста «без датчика» (и сохранённого, и выбранного прямо сейчас в черновике) печаталась бы лишняя
-       строка «Термодатчик × N». Несём ТОЛЬКО явное "off" (как у поста); "on" → поля нет → датчик по
-       расчёту. */
-    thermoSensor:state.builder.thermoSensor==="off"?"off":undefined};
+  const post={...builderPostDraft(selectedFrameInfo.frame),height:placed?.height,purpose:placed?.purpose};
   if(!post.mechanismIds.length){toast("Добавьте механизмы в пост");return}
   /* Группы света считаем по ПРОЕКТУ вместе с этим постом: роль механизма зависит от числа
      мест группы во всём проекте, и лист монтажника обязан показать ту же роль, что видно в

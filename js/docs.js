@@ -447,7 +447,7 @@ function buildExplodedSpec(comp,box,layout,frameSpec,lightRows,moduleLabelOf){
    (из имён деталей картинок и из подписей взрыв-схемы). Остальные галочки гасят блоки в самой
    installSheet.buildHtml. Нет options (лист одного поста из конструктора до К11-3в) → артикулы
    включены, как сегодня. */
-function buildPostSheet(post,light,options){
+function buildPostSheet(post,light,options,showSymbols){
   /* Артикулы: нет набора → включены (сегодняшнее поведение). Строку чистки имени берём ОДНУ — ту же
      EPOfferOptions.itemText, что лист и КП (§7.1), и только когда артикулы выключены. */
   const articles=options?options.articles!==false:true;
@@ -586,6 +586,10 @@ function buildPostSheet(post,light,options){
     height:post.height||"",
     purpose:post.purpose||"",
     modules,moduleGroups,fittings,
+    symbols:showSymbols ? explodedLayout.map(slot=>{
+      const row=lightByKey.get(slot.keyIndex);
+      return {svg:EPInstallSymbols.render(slot.item,row?.product?.controlRole),width:EPInstallSymbols.width(slot.item)};
+    }) : undefined,
     /* Единое изображение собранного поста (та же EPPostImage) — инлайн-стили, поэтому
        одинаково рисуется в окне печати листа монтажника. */
     assembledImageHtml:EPPostImage.buildHtml(spec,{esc}),
@@ -651,7 +655,7 @@ function postsByRooms(posts,rooms){
    (порядок помещений — как в state.rooms, «Без помещения» в конце; внутри — по номеру).
    Порядок постов задаёт postsByRooms (то же правило, что у экспликации); здесь — flatten,
    группировку в <h2> делает сам EPInstallSheet по имени комнаты. */
-function installSheetForProject(planFragments){
+function installSheetForProject(planFragments,symbolMode){
   if(!state.posts.length){toast("В проекте нет постов");return}
   const ordered=postsByRooms(state.posts,state.rooms).flatMap(g=>g.posts);
   const light=projectLighting();
@@ -660,7 +664,12 @@ function installSheetForProject(planFragments){
      погасить деньги в блоке «Группы света»: галочка «Цены» (options.prices) идёт в lightingHtml, а не
      печатается всегда (прежде блок печатал суммы при любых настройках — дефект, docs/К11-разведка.md). */
   const options=installSheetOptions();
-  openInstallSheet({posts:ordered.map(p=>buildPostSheet(p,light,options)),subtitle:"Помодульная раскладка постов по проекту",
+  const showSymbols=options.plan && (symbolMode==="plan" || symbolMode==="table");
+  const cards=ordered.map(p=>buildPostSheet(p,light,options,showSymbols));
+  const symbols=showSymbols ? EPInstallSymbolLayout.create(cards,symbolMode,esc) : null;
+  const plan=options.plan ? EPInstallPlan.buildHtml(planLabelsSpec(),planFragments,EPPlanLabels,
+    {esc,drawSymbols:symbols?.draw}) : "";
+  openInstallSheet({posts:cards,subtitle:"Помодульная раскладка постов по проекту",
     options,
     /* Свод по группам света — после карточек постов: какие механизмы подставил расчёт,
        сколько нужно импульсных реле и что осталось незаполненным. Суммы — по галочке «Цены». */
@@ -668,7 +677,7 @@ function installSheetForProject(planFragments){
     /* План с бирками — только в листе НА ВЕСЬ ПРОЕКТ: в листе одного поста из конструктора
        (installSheetForBuilder) чертёж со всеми чужими номерами только мешает. Поля листа
        монтажника 14 мм (см. @page в installSheet.js). */
-    planBlockHtml:options.plan ? EPInstallPlan.buildHtml(planLabelsSpec(),planFragments,EPPlanLabels,{esc}) : "",
+    planBlockHtml:plan+(symbols ? symbols.table() : ""),
     /* Свод по артикулам — тоже только в листе НА ВЕСЬ ПРОЕКТ: в листе одного поста из
        конструктора заказывать по проекту нечего, а состав этого поста уже есть в обвязке.
        options (К11-3б, п.4): при выключенных артикулах свод прячет столбец «Артикул» и чистит коды из

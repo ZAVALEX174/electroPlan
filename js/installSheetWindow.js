@@ -67,6 +67,7 @@ function create(deps) {
     const layout = $("installSheetPlanLayout");
     $("installSheetPlanLayoutField").hidden = target === "post";
     layout.disabled = target === "post" || !o.plan;
+    $("installSheetSymbols").disabled = layout.disabled;
     highlight();
   }
 
@@ -146,7 +147,8 @@ function create(deps) {
     const fn = printFn;
     const fragments = $("installSheetPlanLayout");
     close();
-    if (fn) fn(fragments.disabled ? 0 : Number(fragments.value));
+    const symbols = $("installSheetSymbols");
+    if (fn) fn(fragments.disabled ? 0 : Number(fragments.value), symbols.disabled ? "numbers" : symbols.value);
   };
 
   return { open, close, isOpen };
