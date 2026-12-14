@@ -1,0 +1,60 @@
+.main-panel:has(#floorNav){grid-template-rows:auto auto minmax(0,1fr) auto}
+#floorNav,#floorTabs{display:flex;align-items:center;gap:4px;min-width:0}
+#floorNav{padding:5px 10px;background:white;border-bottom:1px solid var(--line);justify-content:space-between}
+#floorTabs{overflow-x:auto;scrollbar-width:thin}
+#floorNav button,.floor-grip button{border:0;cursor:pointer;background:transparent;color:var(--navy-2);font:600 12px/1.3 "Segoe UI",sans-serif;border-radius:6px;white-space:nowrap;padding:6px 10px}
+#floorTabs button{max-width:180px;overflow:hidden;text-overflow:ellipsis;flex:none}
+#floorNav button:hover,.floor-grip button:hover{background:#edf5fc}
+#floorNav button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue-dark)}
+#floorNav #addFloor{color:var(--blue);flex:none}
+#addFloorSide{margin-top:7px;width:100%}
+#floorImages,#floorHandles{position:absolute;inset:0;pointer-events:none}
+#floorHandles{z-index:18}
+.floor-layer,.floor-frame{position:absolute;pointer-events:none}
+.floor-layer img{width:100%;height:100%;object-fit:contain;opacity:.62;display:block}
+.floor-frame{outline:calc(1.5px * var(--floor-zoom,1)) solid #90abc1}
+.floor-frame.is-focused{outline-color:var(--blue)}
+.floor-frame.is-moving{background:#338cdc18;outline-color:var(--blue);z-index:2}
+.floor-frame.is-blocked{background:#c5303018;outline-color:var(--danger)}
+.floor-grip{pointer-events:auto;position:absolute;display:flex;gap:1px;left:0;bottom:100%;align-items:center;transform-origin:bottom left;transform:scale(var(--floor-zoom,1));border:1px solid #b1c8da;box-shadow:0 2px 6px #19395712;border-radius:7px 7px 0 0;background:#fff;padding:2px;white-space:nowrap}
+.floor-grip button{padding:5px 7px}
+.floor-grip .floor-title{max-width:145px;text-overflow:ellipsis;overflow:hidden;color:var(--blue-dark);background:var(--blue-soft);touch-action:none;cursor:grab}
+.floor-grip .floor-title:active{cursor:grabbing}
+.floor-grip .floor-title:disabled{opacity:.7;cursor:default}
+.floor-grip .floor-lock{font-size:11px;color:#51697e;font-weight:500}
+.floor-grip .floor-lock[aria-pressed=true]{background:#fff1d2;color:#854c10}
+
+#floorTools{display:grid;gap:7px;margin-bottom:9px}
+#floorChoice{font-size:12px;color:var(--navy);font-weight:600}
+#floorTarget{width:100%;margin-top:4px;padding:6px;border:1px solid var(--line-strong);border-radius:6px;background:white;font:inherit;color:var(--navy)}
+.floor-ops{display:flex;gap:5px;flex-wrap:wrap}
+.floor-ops button{flex:auto;font-size:12px;padding:6px}
+#removeFloor{color:#a22c40;background:#fff;border-color:#ebcbd1}
+#removeFloor:hover{background:#fff1f3}
+#floorNav .floor-manage{border-left:1px solid var(--line);border-radius:0;color:var(--blue-dark);flex:none}
+#floorNav #floorTabs{margin-right:auto}
+#floorNav{flex-wrap:wrap}
+#floorTabs{flex:1;min-width:110px}
+.floor-grip .floor-options{font-size:15px;line-height:1;color:var(--blue-dark)}
+.floor-frame.is-focused .floor-grip{border-color:var(--blue)}
+
+#floorNav #floorScaleBtn{background:var(--blue-soft);color:var(--blue-dark)}
+#floorNav #floorScaleBtn[aria-pressed=true]{background:var(--blue-dark);color:white}
+#floorScaleHelp{order:5;flex-basis:100%;font-size:13px;font-weight:700;color:var(--blue-dark);padding:3px 8px}
+.canvas.measuring *{pointer-events:none!important}
+#scaleSvg .scale-guide{stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+#scaleSvg .scale-dot{stroke:white;stroke-width:1.5;vector-effect:non-scaling-stroke}
+
+/* Ширина захвата рамки постоянна при любом приближении. */
+.floor-size{--hit:calc(14px * var(--floor-zoom,1));position:absolute;pointer-events:auto;touch-action:none;width:var(--hit);height:var(--hit);display:grid;place-items:center;transform:translate(-50%,-50%);left:50%;top:50%}
+.floor-size[data-side*=n]{top:0}
+.floor-size[data-side*=s]{top:100%}
+.floor-size[data-side*=e]{left:100%}
+.floor-size[data-side*=w]{left:0}
+.floor-size:is([data-side=n],[data-side=s]){width:100%;cursor:ns-resize}
+.floor-size:is([data-side=e],[data-side=w]){height:100%;cursor:ew-resize}
+.floor-size:is([data-side=ne],[data-side=sw]){cursor:nesw-resize}
+.floor-size:is([data-side=nw],[data-side=se]){cursor:nwse-resize}
+.floor-size::after{content:"";width:calc(8px * var(--floor-zoom,1));aspect-ratio:1;border:calc(1.5px * var(--floor-zoom,1)) solid var(--blue);background:white;border-radius:20%}
+.floor-size:hover::after{background:var(--blue)}
+.canvas.drawing .floor-size{pointer-events:none}

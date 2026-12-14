@@ -30,7 +30,7 @@ const state={
      gridStep  — шаг сетки, px: влияет и на привязку, и на фоновую сетку холста. */
   orthoMode:true,snapGrid:true,gridStep:EPConfig.gridDefault,
   planVisibility:"show",   /* видимость подложки: show | dim | hide (Этап 1) */
-  planBox:null,
+  floors:[],planBox:null,
   planRotation:0,          /* угол поворота подложки, градусы [0,360) (Б3, ч.1): вращается только фон */
   /* ВИД-подход к повороту всего плана (Б3, ч.2а): мировые координаты стен/комнат/постов/разметки
      НЕ меняются никогда — вращается только ВИД холста. worldAngle — скаляр угла мира, градусы
@@ -470,6 +470,7 @@ async function loadProjectIntoUi(){
      (решение владельца): отсчёт «Отменить» начинается здесь, с открытого состояния. ВАЖНО для «Открыть
      из файла»: после подмены проекта стек обнуляется этим снимком, иначе Ctrl+Z откатил бы в прошлый
      проект (разведка). */
+  floorUI.render();
   _history.reset(projectSnapshot());syncHistoryUi();
   /* Базовая точка автосворачивания «Исходного плана» (Редизайн, ч.4): фиксируем состояние уже
      восстановленного проекта как исходное и взводим слежение. На самом открытии секцию не трогаем —
@@ -694,8 +695,9 @@ function removeWall(id){
 const {polygonCentroid,polygonAreaPx,pointInPolygon,componentAt,roomContourProbe,segmentsIntersection,distancePointToSegment,roomLabelPoint,roomNamePoint,tightestRoomAtPoint}=EPGeom;
 /* площадь комнаты в м² — только если задан масштаб плана */
 function roomAreaM2(room){
-  if(!state.pxPerMeter||!room?.polygon||room.polygon.length<3)return null;
-  return polygonAreaPx(room.polygon)/(state.pxPerMeter*state.pxPerMeter);
+  if(!room?.polygon||room.polygon.length<3)return null;
+  const ppm=state.floors?.length?EPFloorSettings.roomScale(state,room):state.pxPerMeter;
+  return ppm?polygonAreaPx(room.polygon)/(ppm*ppm):null;
 }
 const formatArea=m2=>m2.toFixed(1).replace(".",",")+" м²";
 function roomAutoAreaText(room){const m2=roomAreaM2(room);return m2?formatArea(m2):""}
@@ -756,14 +758,18 @@ function renderScaleRuler(){
   const svg=$("scaleSvg");if(!svg)return;
   svg.innerHTML="";
   const pts=state.scalePoints;
+  if($("floorScaleHelp"))EPFloorSettings.showScaleStep($,state,state.floors?.length&&floorUI.allVisible());
   /* точка, уже поставленная в режиме измерения */
   if(state.tool==="scale"&&pts.length===1){
     const dot=document.createElementNS(SVG_NS,"circle");
-    dot.setAttribute("cx",pts[0].x);dot.setAttribute("cy",pts[0].y);dot.setAttribute("r",4);
+    dot.setAttribute("cx",pts[0].x);dot.setAttribute("cy",pts[0].y);dot.setAttribute("r",5/state.scale);
+    const guide=document.createElementNS(SVG_NS,"line");
+    for(const axis of ["x","y"])for(const end of [1,2])guide.setAttribute(axis+end,pts[0][axis]);
+    guide.setAttribute("class","scale-line scale-guide");svg.appendChild(guide);
     dot.setAttribute("class","scale-dot");svg.appendChild(dot);
     return;
   }
-  const seg=state.scaleSegment;
+  const seg=state.floors?.length?EPFloorSettings.settings(state).scaleSegment:state.scaleSegment;
   if(!seg)return;
   const line=document.createElementNS(SVG_NS,"line");
   line.setAttribute("x1",seg.a.x);line.setAttribute("y1",seg.a.y);
@@ -789,8 +795,9 @@ function renderScaleRuler(){
 }
 function updateScaleUi(){
   const hint=$("scaleHint"),btn=$("scaleBtn"),clear=$("clearScaleBtn");
-  if(state.pxPerMeter){
-    hint.textContent=`1 м = ${state.pxPerMeter.toFixed(1)} px · площадь комнат считается в м²`;
+  const ppm=state.floors?.length?EPFloorSettings.settings(state).pxPerMeter:state.pxPerMeter;
+  if(ppm){
+    hint.textContent=`1 м = ${ppm.toFixed(1)} px · площадь комнат считается в м²`;
     hint.classList.add("is-set");btn.textContent="Задать масштаб заново";clear.hidden=false;
   }else{
     hint.textContent="Масштаб не задан — площадь считается в пикселях";
@@ -801,6 +808,8 @@ function updateScaleUi(){
 }
 let scaleResolve=null;
 function askScaleLength(pixels){
+  $("scaleModalTitle").textContent=(EPFloorSettings.current(state)?.name||"План")+" · Длина отрезка";
+  $("scaleLengthInput").value="";
   $("scaleSegmentInfo").textContent=`Длина отрезка на холсте: ${Math.round(pixels)} px. Укажите, скольким метрам он соответствует.`;
   $("scaleModal").classList.add("open");
   setTimeout(()=>{const input=$("scaleLengthInput");input.focus();input.select()},0);
@@ -812,6 +821,15 @@ function finishScaleInput(meters){
   $("scaleModal").classList.remove("open");resolve(meters);
 }
 async function addScalePoint(x,y){
+  if(state.floors?.length){
+    const floor=EPFloorSettings.scaleFloor(state,x,y,floorUI.allVisible());
+    if(!floor&&!state.scalePoints.length&&floorUI.allVisible()){toast("Нажмите внутри плана нужного этажа");return}
+    if(!floor){
+      toast("Обе точки должны быть на выбранном этаже «"+EPFloorSettings.current(state).name+"»");return;
+    }
+    if(!state.scalePoints.length&&floorUI.allVisible())floorUI.highlight(floor.id);
+  }
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
   state.scalePoints.push({x,y});
   if(state.scalePoints.length===1){
     renderScaleRuler();
@@ -822,18 +840,21 @@ async function addScalePoint(x,y){
   state.scalePoints=[];
   const pixels=Math.hypot(b.x-a.x,b.y-a.y);
   if(pixels<12){renderScaleRuler();toast("Отрезок слишком короткий — отметьте точки дальше друг от друга");return}
+  const guide=$("scaleSvg").querySelector(".scale-guide");
+  if(guide){guide.setAttribute("x2",b.x);guide.setAttribute("y2",b.y)}
   const meters=await askScaleLength(pixels);
   if(!meters){renderScaleRuler();setTool("select");updateStatus("Задание масштаба отменено");return}
-  state.pxPerMeter=pixels/meters;
-  state.scaleSegment={a,b,meters};
+  target.pxPerMeter=pixels/meters;
+  target.scaleSegment={a,b,meters};
   setTool("select");
   updateScaleUi();renderRooms();renderProperties();
   persistProject();
-  toast(`Масштаб задан: 1 м = ${state.pxPerMeter.toFixed(1)} px`);
+  toast(`${EPFloorSettings.current(state)?.name||"План"} · 1 м = ${target.pxPerMeter.toFixed(1)} px`);
   updateStatus(`Масштаб задан · площади комнат пересчитаны`);
 }
 function clearScale(){
-  state.pxPerMeter=null;state.scaleSegment=null;state.scalePoints=[];
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  target.pxPerMeter=null;target.scaleSegment=null;state.scalePoints=[];
   updateScaleUi();renderRooms();renderProperties();
   persistProject();
   toast("Масштаб сброшен");
@@ -956,6 +977,10 @@ function roomResolveContext(prebuiltMap=null){
     map=map||buildSpaceComponents();
     gridRooms.forEach(r=>{if(r.seedX==null){r.seedX=r.x+55;r.seedY=r.y+18}r.componentId=componentAt(map,r.seedX,r.seedY)});
   }
+  if(state.floors?.length){
+    EPFloorGeometry.assign(state,state.floors);
+    return {polyRooms,gridRooms,map,walls,byFloor:new Map()};
+  }
   return {polyRooms,gridRooms,map,walls};
 }
 
@@ -976,7 +1001,8 @@ function roomResolveContext(prebuiltMap=null){
    создаёт эти id заново, и без изменения геометрии объект переехал бы в другую комнату. Неоднозначный
    кандидат передаём grid-ветке; если она не разрешает ситуацию — честно оставляем объект без комнаты
    и с видимой меткой, а не меняем схему и деньги молча. */
-function resolveRoomForPoint(cx,cy,ctx){
+function resolveRoomForPoint(cx,cy,ctx,floorId){
+  if(ctx.byFloor)ctx=EPFloorScope.context(ctx,floorId||EPFloorScope.at(state,cx,cy)||state.floorTarget);
   /* Точку могут накрывать НЕСКОЛЬКО контуров сразу: «комната в комнате» (санузел/чулан посреди зала)
      и поправленная руками комната, оставшаяся на всю площадь ПОВЕРХ дорисованной части (В18). Берём
      САМУЮ ТЕСНУЮ — контур НАИМЕНЬШЕЙ площади: пост/прибор по смыслу относится к тому помещению, что
@@ -1081,7 +1107,7 @@ function updateObjectRoom(entity){
 function recalculateRoomAssignments(){
   const ctx=roomResolveContext();   /* карта пространства строится один раз на весь пересчёт */
   [...state.devices,...state.posts].forEach(obj=>{
-    obj.roomId=resolveRoomForPoint(obj.x+12,obj.y+12,ctx)?.id||null;
+    obj.roomId=resolveRoomForPoint(obj.x+12,obj.y+12,ctx,obj.floorId)?.id||null;
     syncNoRoomClass(obj);   /* метка синхронна с только что записанным roomId; при renderAll иконки затем пересоздаст compactIcon из того же roomId — результат тот же */
   });
 }
@@ -1552,7 +1578,7 @@ function renderProperties(){
     const isPoly=r.polygon&&r.polygon.length>2;
     const autoArea=roomAutoAreaText(r);
     const areaHint=!isPoly?"Контур не определён — площадь задаётся вручную"
-      :state.pxPerMeter?`Расчёт по контуру: ${autoArea}`
+      :autoArea?`Расчёт по контуру: ${autoArea}`
       :`Задайте масштаб плана, чтобы получить м². Сейчас контур: ${Math.round(polygonAreaPx(r.polygon)).toLocaleString("ru-RU")} px²`;
     /* Схема электрики комнаты. ⚠️ ОТСУТСТВИЕ r.lightingScheme — это «как в проекте», а не «своя»
        (EPRoom.roomLightingScheme): ownScheme различает наличие собственной валидной схемы у
@@ -2580,6 +2606,13 @@ function addPending(x,y){
 function snapToGrid(v){const g=state.gridStep||EPConfig.gridDefault;return Math.round(v/g)*g}
 function addWallPoint(e){
   const w=clientToWorld(e.clientX,e.clientY);
+  if(state.floors?.length){
+    const id=EPFloorScope.at(state,w.x,w.y);
+    if(id&&id!==state.floorTarget){
+      if(state.wallPoints.length){toast("Завершите стену клавишей Enter");return}
+      floorUI.highlight(id);
+    }
+  }
   let x=snapToGrid(w.x),y=snapToGrid(w.y);
   if(state.wallPoints.length){
     const a=state.wallPoints.at(-1);
@@ -2588,7 +2621,9 @@ function addWallPoint(e){
   }
   const p={x,y};state.wallPoints.push(p);
   if(state.wallPoints.length>1){
-    state.walls.push(makeWall(state.wallPoints.at(-2),p,false));
+    const wall=makeWall(state.wallPoints.at(-2),p,false);
+    if(state.floors?.length)wall.floorId=state.floorTarget;
+    state.walls.push(wall);
     /* renderSummary обязателен: новая стена-перегородка могла вывести объект из комнаты. Метку на
        плане ставит recalculateRoomAssignments, а строку «Вне помещений» — только renderSummary
        (#outsideRoomsStatus пишется ТОЛЬКО в нём). Без него кольцо на плане загорается, а счётчик
@@ -2645,6 +2680,7 @@ function scheduleRoomsFromLines(){
      дополнить шаг-источник (amend), а _roomsTimer — обнулиться при срабатывании, иначе
      flushPendingRoomBuild сочтёт пересборку всё ещё ждущей и повторит её на текущей голове при
      первом же Ctrl+Z/Ctrl+Y (Б4 п.2). */
+  state.pendingRoomFloor=state.floorTarget;
   _roomsTimer=setTimeout(flushPendingRoomBuild,EPConfig.roomAutoDelay);
   _roomsJustScheduled=true;
 }
@@ -2656,15 +2692,17 @@ const PLAN_VIS_MODES=["show","dim","hide"];
 const PLAN_VIS_LABEL={show:"Подложка: показана",dim:"Подложка: бледная",hide:"Подложка: скрыта"};
 const PLAN_VIS_NEXT={show:"Нажмите, чтобы сделать бледной",dim:"Нажмите, чтобы скрыть",hide:"Нажмите, чтобы показать"};
 function applyPlanVisibility(){
-  const img=$("planImage"),mode=state.planVisibility||"show";
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  const img=$("planImage"),mainMode=state.planVisibility||"show";
+  const mode=target===state?mainMode:target.visibility||"show",loaded=target===state?state.planLoaded:!!target.plan;
   /* show — прежняя прозрачность из CSS (.58); dim — из конфига; hide — 0 */
-  img.style.opacity=mode==="hide"?"0":mode==="dim"?String(EPConfig.planDimOpacity):"";
+  img.style.opacity=mainMode==="hide"?"0":mainMode==="dim"?String(EPConfig.planDimOpacity):"";
   const btn=$("planVisibilityBtn");
-  if(btn){btn.textContent=PLAN_VIS_LABEL[mode];btn.title=PLAN_VIS_NEXT[mode];btn.disabled=!state.planLoaded}
+  if(btn){btn.textContent=PLAN_VIS_LABEL[mode];btn.title=PLAN_VIS_NEXT[mode];btn.disabled=!loaded}
   /* Иконка подложки в тулбаре холста (Редизайн, ч.3): подпись-подсказка из того же PLAN_VIS_LABEL/NEXT,
      активность — от наличия плана, класс .active подсвечивает нестандартный режим (бледная/скрыта). */
   const tbtn=$("planVisibilityToolBtn");
-  if(tbtn){tbtn.title=PLAN_VIS_LABEL[mode]+". "+PLAN_VIS_NEXT[mode]+" (B)";tbtn.disabled=!state.planLoaded;tbtn.classList.toggle("active",mode!=="show")}
+  if(tbtn){tbtn.title=PLAN_VIS_LABEL[mode]+". "+PLAN_VIS_NEXT[mode]+" (B)";tbtn.disabled=!loaded;tbtn.classList.toggle("active",mode!=="show")}
 }
 /* ---- Поворот подложки (Б3, ч.1): вращается ТОЛЬКО #planImage; стены/комнаты/посты живут в
    мировых координатах и не трогаются. Готовую CSS-трансформацию (rotate+вписывающий scale) считает
@@ -2686,7 +2724,11 @@ function applyPlanRotation(){
 /* Поле угла отражает УГОЛ ТЕКУЩЕГО РЕЖИМА (чертёж → planRotation, весь план → worldAngle). Не
    трогаем, пока оно в фокусе: иначе переписали бы ввод под пальцами (нормализация к [0,360) —
    после потери фокуса/Enter, а не на каждый символ). */
-function currentRotationAngle(){return state.rotateTarget==="world"?(state.worldAngle||0):state.planRotation}
+function currentRotationAngle(){
+  if(state.rotateTarget==="world")return state.worldAngle||0;
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  return target===state?state.planRotation:target.rotation||0;
+}
 function syncRotationUi(){
   const inp=$("planRotateInput");
   if(inp&&inp!==document.activeElement)inp.value=EPPlanRotate.formatAngle(currentRotationAngle());
@@ -2699,10 +2741,12 @@ function syncRotationUi(){
    «Убрать план» завязаны на наличие подложки; видимость подложки дизейблит и applyPlanVisibility
    (там — под свой режим), правило одно: без плана управлять нечем. */
 function updatePlanUi(){
-  const loaded=!!state.planLoaded;
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  const loaded=target===state?!!state.planLoaded:!!target.plan;
   const image=$("planImage");
-  if(image)image.hidden=!loaded;   /* Пустой img с заданными размерами рисует рамку в Chrome. */
-  planUnderlayControls.sync(loaded?state.planBox:null,image?.naturalWidth,image?.naturalHeight);
+  if(image)image.hidden=!state.planLoaded;   /* Пустой img с заданными размерами рисует рамку в Chrome. */
+  if(state.floors?.length)floorUI.syncUnderlay();
+  else planUnderlayControls.sync(loaded?state.planBox:null,image?.naturalWidth,image?.naturalHeight);
   ["autoTraceBtn","detectRoomsBtn","detectRoomsMlBtn","annotateBtn"].forEach(id=>{$(id).disabled=!loaded});
   $("planStatusDot").classList.toggle("ready",loaded);
   const clear=$("clearPlanBtn");if(clear)clear.hidden=!loaded;
@@ -2742,6 +2786,11 @@ function planLostDuringOp(token){
    строка резолвится браузером в URL страницы и уходит лишним запросом с onerror. planVisibility→
    "show", чтобы следующая загрузка не открылась «скрытой». Симметрично applyImportedPlan. */
 function clearPlan(){
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  if(target!==state){
+    Object.assign(target,{plan:null,label:"",planBox:null,rotation:0,visibility:"show"});
+    floorUI.render();persistProject();toast("Подложка убрана");return;
+  }
   const img=$("planImage");if(img)img.removeAttribute("src");
   bumpPlanToken();   /* подложка сменилась — идущие распознавания должны прекратиться */
   state.planLoaded=false;state.planLabel="";state.planVisibility="show";state.planRotation=0;state.planBox=null;
@@ -2775,16 +2824,17 @@ function showClearPlanConfirm(on){
    и при загрузке нового чертежа, и при сбросе (bumpPlanToken), planLabel — имя файла. Загрузил
    другой чертёж, пока висел вопрос → подпись другая → EPConfirmRepeat вернёт cancel, а не молчаливо
    удалит новый план. */
-const clearPlanSubject=()=>JSON.stringify([state.planToken||0,state.planLabel||""]);
+const clearPlanSubject=()=>JSON.stringify([state.planToken||0,state.planLabel||"",state.floorTarget]);
 /* Нажатие на САМУ команду «Убрать план». via:"arm" НЕ удаляет НИКОГДА, сколько бы нажатий ни
    пришло — только взводит вопрос и показывает вторую кнопку. */
 function askClearPlan(){
-  if(!state.planLoaded)return;
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  if(target===state?!state.planLoaded:!target.plan)return;
   const step=EPConfirmRepeat.press(_clearPlanArmed,{now:Date.now(),maxMs:CLEAR_PLAN_CONFIRM_MS,
     subject:clearPlanSubject(),via:"arm"});
   _clearPlanArmed=step.armed;
   showClearPlanConfirm(true);
-  toast(`Убрать подложку «${state.planLabel||"план"}»? Отмены нет. Нажмите «Точно убрать план?»`);
+  toast(`Убрать подложку «${(target===state?state.planLabel:target.label)||"план"}»? Нажмите «Точно убрать план?»`);
 }
 /* Нажатие на кнопку подтверждения — ДРУГОЙ орган управления: поток по «Убрать план» сюда не
    попадает, поэтому ни паузы, ни повторов не требуется. Остаются подпись (та же подложка) и окно. */
@@ -2819,6 +2869,12 @@ function syncMarkupControls(){
   if(g)g.value=String(state.gridStep||EPConfig.gridDefault);
 }
 function cyclePlanVisibility(){
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  if(target!==state){
+    if(!target.plan)return;
+    target.visibility=PLAN_VIS_MODES[(PLAN_VIS_MODES.indexOf(target.visibility||"show")+1)%PLAN_VIS_MODES.length];
+    floorUI.render();persistProject();return;
+  }
   if(!state.planLoaded){toast("Сначала загрузите план");return}
   const i=PLAN_VIS_MODES.indexOf(state.planVisibility||"show");
   state.planVisibility=PLAN_VIS_MODES[(i+1)%PLAN_VIS_MODES.length];
@@ -2827,6 +2883,7 @@ function cyclePlanVisibility(){
 }
 
 function projectSnapshot(){
+  if(state.floors?.length)EPFloorGeometry.assign(state,state.floors);
   const img=$("planImage");
   /* Снимаем версию каталога при первом товаре проекта и дальше не заменяем её при автосохранениях.
      Ключи/значения упакованы EPProjectCatalog; снимок входит и в файл проекта. */
@@ -2836,6 +2893,7 @@ function projectSnapshot(){
   return{name:"Проект электроснабжения",savedAt:new Date().toISOString(),
     catalogSnapshot:state.catalogSnapshot||undefined,
     devices:state.devices,posts:state.posts,rooms:state.rooms,walls:state.walls,autoWalls:state.autoWalls,
+    floors:state.floors?.length?state.floors:undefined,
     roomLines:state.roomLines,planVisibility:state.planVisibility,
     /* угол поворота подложки (Б3, ч.1) — часть проекта: переживает автосейв/перезагрузку.
        Старый проект без поля откроется с 0 (restoreProject), поворот — чисто визуальный,
@@ -2885,9 +2943,15 @@ function projectSnapshot(){
 function persistProject(){
   const snap=projectSnapshot();
   captureHistory(snap);   /* прямые сохранения (перенос, правка поста, поворот, очистка) — тоже шаги */
-  try{ProjectStore.save(snap);return "full"}
+  try{
+    const saved=ProjectStore.save(snap);
+    if(saved?.then)return saved.then(ok=>ok===false?null:"full",()=>{
+      toast("Не удалось сохранить в браузере. Скачайте проект в файл.");return null;
+    });
+    return "full";
+  }
   catch(e){
-    if(snap.catalogSnapshot && snap.plan){
+    if(snap.floors?.length || (snap.catalogSnapshot && snap.plan)){
       toast("Не хватает места для сохранения проекта с чертежом и прайсом. Скачайте проект в файл.");
       return null;
     }
@@ -3023,6 +3087,7 @@ function applyPlanSnapshot(snap){
     const plan=EPHistory.planOf(snap);
     state.devices=plan.devices;state.posts=plan.posts;state.rooms=plan.rooms;
     state.walls=plan.walls;state.autoWalls=plan.autoWalls;state.roomLines=plan.roomLines;
+    state.floors=plan.floors||[];
     state.roomFieldMemory=plan.roomFieldMemory;
     state.pxPerMeter=plan.pxPerMeter;state.scaleSegment=plan.scaleSegment;
     state.planRotation=EPPlanRotate.normalizeAngle(plan.planRotation)||0;
@@ -3034,6 +3099,7 @@ function applyPlanSnapshot(snap){
     mountedRoomId=null;               /* R1: flushRoomDraft не должен вернуть старое имя комнаты */
     setWorldAngle(plan.worldAngle);   /* угол мира — только так (подбирает pan, лист остаётся на экране) */
     applyPlanUnderlay(plan);          /* подложка: восстановить/снять растр и видимость при смене чертежа */
+    floorUI.render();
     renderAll();renderProperties();renderSummary();updateScaleUi();applyPlanRotation();renderScaleRuler();
     persistProject();                 /* один сейв на диск; шаг не пишем — замок ещё держит */
   }finally{_applyingSnapshot=false}
@@ -3053,7 +3119,8 @@ function flushPendingRoomBuild(){
      ТОЛЬКО полями комнат: flush мог настать уже после того, как следующее действие вошло в состояние
      (пост поставлен <600 мс, s4), и полный снимок втянул бы пост в шаг-линию (Б4 п.1). */
   _applyingSnapshot=true;
-  try{buildRoomsFromLines({silent:true})}finally{_applyingSnapshot=false}
+  const floorId=state.pendingRoomFloor;state.pendingRoomFloor=null;
+  try{buildRoomsFromLines({silent:true,floorId})}finally{_applyingSnapshot=false}
   _history.amendRooms(projectSnapshot());
   syncHistoryUi();
 }
@@ -3076,6 +3143,7 @@ function redoPlan(){
 }
 function saveProject(){
   const r=persistProject();
+  if(r?.then){r.then(result=>{if(result)toast("Проект сохранён в браузере")});return}
   toast(r==="full"?"Проект сохранён в браузере"
     :r?"Проект сохранён, но план не поместился — загрузите его заново после перезагрузки"
     :"Не удалось сохранить: в браузере кончилось место");
@@ -3103,7 +3171,7 @@ function dropOrphanKeyGroups(posts){
 }
 async function restoreProject(){
   let p=null;
-  try{p=ProjectStore.load()}catch(e){return null}
+  try{p=await ProjectStore.load()}catch(e){throw new Error("Не удалось прочитать сохранённый проект. Перезагрузите страницу перед продолжением.",{cause:e})}
   if(!p)return null;
   /* Для проекта с сохранённой версией ВСЕ расчёты и автоподбор читают тот же каталог.
      Старые проекты без версии получают текущий каталог и закрепят его при следующем сохранении. */
@@ -3137,6 +3205,8 @@ async function restoreProject(){
   state.walls=p.walls||[];state.autoWalls=p.autoWalls||[];
   /* старые проекты без разметки и без флага видимости открываются штатно:
      roomLines → [], planVisibility → "show" (обратная совместимость) */
+  if(state.floors?.length)floorUI.reset();
+  state.floors=p.floors?.length?EPFloors.restore(p.floors):[];
   state.roomLines=p.roomLines||[];
   if(state.roomLines.length)state.roomLines=EPRoomLineRepair.repair(state.rooms,state.roomLines);
   state.planVisibility=p.planVisibility||"show";
@@ -3854,6 +3924,8 @@ function setWorldAngle(a){
 }
 function rotatePlanBy(delta){
   if(state.rotateTarget==="world"){setWorldAngle(EPPlanRotate.step(state.worldAngle,delta));return}
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  if(target!==state){target.rotation=EPPlanRotate.step(target.rotation||0,delta);floorUI.render();persistProject();return}
   if(!state.planLoaded){toast("Сначала загрузите план");return}
   state.planRotation=EPPlanRotate.step(state.planRotation,delta);
   applyPlanRotation();persistProject();
@@ -3862,6 +3934,8 @@ function applyRotationInput(){
   const a=EPPlanRotate.normalizeAngle($("planRotateInput").value);
   if(a==null){toast("Угол не распознан — введите число градусов");syncRotationUi();return}
   if(state.rotateTarget==="world"){setWorldAngle(a);return}
+  const target=state.floors?.length?EPFloorSettings.settings(state):state;
+  if(target!==state){target.rotation=a;floorUI.render();persistProject();return}
   if(!state.planLoaded)return;
   state.planRotation=a;applyPlanRotation();persistProject();
 }
@@ -3955,6 +4029,7 @@ function applyView(){
   const a=state.worldAngle||0;
   canvas.style.transform=`translate(${state.panX}px,${state.panY}px) rotate(${a}deg) scale(${state.scale})`;
   canvas.style.setProperty("--world-rot",(-a)+"deg");
+  canvas.style.setProperty("--floor-zoom",String(1/state.scale));
 }
 function setView(v){state.panX=v.panX;state.panY=v.panY;state.scale=v.scale;applyView()}
 /* Единый апдейт индикаторов масштаба: подпись на кнопке #zoomReset и (по флагу)
@@ -3980,6 +4055,7 @@ $("zoomReset").onclick=()=>zoomBy(1/state.scale,viewportCenter());
    без подложки — иначе пустой лист «вписывался» бы вместо реального содержимого. */
 function fitContentPoints(){
   const pts=[];
+  if(state.floors?.length)pts.push(...EPFloors.corners(state.floors));
   if(state.planLoaded){
     const box=underlayBox();
     pts.push({x:box.x,y:box.y},{x:box.x+box.width,y:box.y+box.height});
@@ -4036,7 +4112,7 @@ function applyImportedPlan(file,result){
       img.onload=null;img.onerror=null;
       bumpPlanToken();   /* новый чертёж — то же поколение, что и сброс: гонки прерываются */
       state.planLoaded=true;state.planLabel=file.name;
-      state.planBox=EPPlanUnderlay.resolve(state.planBox,canvas.clientWidth,canvas.clientHeight);
+      state.planBox=EPPlanUnderlay.resolve(state.planBox||state.floors?.[0]?.box,canvas.clientWidth,canvas.clientHeight);
       updatePlanUi();clearAnnotations();
       /* новый чертёж показываем целиком, иначе после «скрыть» пользователь увидит пустоту */
       state.planVisibility="show";applyPlanVisibility();
@@ -4064,13 +4140,22 @@ function applyImportedPlan(file,result){
    (EPPlanDrop ниже) зовут его — одно правило, без копии логики импорта (§7.1 HANDOFF). */
 async function importPlanFile(f){
   if(!f)return;
+  const target=EPFloorSettings.current(state);
   const ext=f.name.split(".").pop()?.toLowerCase()||"";setUploadPopover(false);
   /* Подпись прогресса — по СОДЕРЖИМОМУ (detect в модуле), не по расширению: HEIC с именем .jpg не «JPG». Нет модуля — откат на расширение, ошибку даст проверка в try; под-сообщение по расширению (о ходе процесса). */
   const label=window.EPPlanImport?await EPPlanImport.progressLabel(f):ext.toUpperCase();showTraceProgress(true,`Импорт ${label}`,ext==="pdf"?"Чтение страниц документа…":ext==="dwg"?"Преобразование DWG и подготовка геометрии…":ext==="dxf"?"Разбор векторной геометрии…":"Подготовка изображения…");
   try{
     if(!window.EPPlanImport)throw new Error("Модуль импорта не загружен");
     const result=await EPPlanImport.importFile(f,{selectPdfPage:choosePdfPage});
-    showTraceProgress(true,`Импорт ${label}`,"Подготовка изображения плана…");await applyImportedPlan(f,result);toast(`${result.format} импортирован`);
+    showTraceProgress(true,`Импорт ${label}`,"Подготовка изображения плана…");
+    if(target&&!state.floors.includes(target))return;
+    if(target&&target!==state.floors[0]){
+      const img=new Image();img.src=result.dataUrl;await img.decode();
+      if(!state.floors.includes(target))return;
+      Object.assign(target,{plan:result.dataUrl,label:f.name,rotation:0,visibility:"show"});
+      floorUI.render();persistProject();
+    }else await applyImportedPlan(f,result);
+    toast(result.format+" импортирован");
   }catch(error){if(error?.name!=="AbortError"){console.error(error);toast(error?.message||"Не удалось импортировать план")}}
   finally{showTraceProgress(false)}
 }
@@ -4098,11 +4183,18 @@ $("redoBtn").onclick=redoPlan;
 $("autoTraceBtn").onclick=autoTracePlan;
 $("annotateBtn").onclick=annotatePlan;
 $("clearAnnotateBtn").onclick=()=>{clearAnnotations();toast("Разметка убрана")};
-$("scaleBtn").onclick=()=>{setTool("scale");toast("Проведите отрезок известной длины: два клика по плану")};
+$("scaleBtn").onclick=()=>{state.scalePoints=[];setTool("scale");toast("Выберите отрезок известной длины на плане")};
+$("floorScaleBtn").onclick=()=>state.tool==="scale"?setTool("select"):$("scaleBtn").click();
+canvasScroll.addEventListener("pointermove",e=>{
+  if(state.tool!=="scale"||state.scalePoints.length!==1)return;
+  const guide=$("scaleSvg").querySelector(".scale-guide");
+  const point=clientToWorld(e.clientX,e.clientY);
+  if(guide){guide.setAttribute("x2",point.x);guide.setAttribute("y2",point.y)}
+});
 $("clearScaleBtn").onclick=clearScale;
 $("confirmScale").onclick=()=>{
-  const meters=Number(String($("scaleLengthInput").value).replace(",","."));
-  if(!(meters>0)){toast("Введите длину больше нуля");return}
+  const meters=EPFloorSettings.meters($("scaleLengthInput").value);
+  if(!(meters>0)){$("scaleSegmentInfo").textContent="Введите длину в метрах больше нуля, например 3,64";$("scaleLengthInput").focus();return}
   finishScaleInput(meters);
 };
 $("cancelScale").onclick=$("closeScaleModal").onclick=()=>finishScaleInput(null);
@@ -4269,7 +4361,7 @@ document.onkeydown=e=>{
   /* Отмена/возврат плана (Б4, ч.А). Решение по нажатию — чистый EPHistory.hotkeyAction: он сам
      пропускает текстовые поля (там Ctrl+Z — браузерная отмена ввода), разбирает Ctrl/⌘+Z/Y/Shift+Z и
      молчит при открытой модалке. Модалки, при которых не работаем, — те же пять окон, что и везде. */
-  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal"]
+  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal","floorDialog"]
     .some(id=>{const m=$(id);return m&&m.classList.contains("open")});
   const histAction=EPHistory.hotkeyAction(e,{modalOpen:anyModalOpen});
   if(histAction){e.preventDefault();histAction==="undo"?undoPlan():redoPlan();return}
@@ -4474,7 +4566,10 @@ const canvasBar=EPCanvasBar.attach({$});
    отдаёт текущее loaded/scaled/token из state). Горячие клавиши инструментов V/W/L/R/E разбирает keydown
    ниже через leftPanel.toolForCode. Зависит от $/EPPrefs/state — к этому моменту объявлены, TDZ нет. */
 const leftPanel=EPLeftPanel.attach({$,EPPrefs,
-  planState:()=>({loaded:!!state.planLoaded,scaled:!!state.pxPerMeter,token:state.planToken||0})});
+  planState:()=>{
+    const target=EPFloorSettings.settings(state);
+    return {loaded:target===state?!!state.planLoaded:!!target.plan,scaled:!!target.pxPerMeter,token:state.planToken||0}
+  }});
 
 const {buildPostSheet,openInstallSheet}=EPDocs.attach({
   $,STANDARD_LABEL,assembledPostHtml,assembledPostSpec,buildEstimate,canvas,companyLogo,companySignature,
@@ -4522,6 +4617,7 @@ const {openPostBuilder,renderPostSlotCountSelect,requestClosePostBuilder,builder
    сам он — const из EPRooms.attach ниже, на момент вызова ещё не инициализирован; разметка зовёт его
    лишь при действии пользователя, когда const уже готов (TDZ нет). */
 const {addRoomLinePoint,drawRoomLines,finishRoomLineChain,removeLastRoomLinePoint,buildRoomsFromLines}=EPRoomDetect.attach({
+  flushPendingRoomBuild,selectFloor:id=>floorUI.highlight(id),
   $,SVG_NS,canvas,canvasScroll,clientToWorld,markCanvasUsed,persistProject,planLostDuringOp,refreshAfterRoomAssignments,
   renderAll,renderRooms:()=>renderRooms(),roomLabelPoint,roomNamePoint,scheduleRoomsFromLines,scheduleSave,
   showTraceProgress,state,toast,uid,updateStatus,wallRadiusFor
@@ -4588,6 +4684,7 @@ const {renderRooms,relabelContourRooms,updateRoomLabelText,tryDeleteSelectedVert
    пишем в тот же ключ (в прототипе DataService.mock держит шаблоны там). */
 const {setCleanBaseline}=EPProjectFile.attach({
   $,projectSnapshot,loadProject:loadProjectIntoUi,docHeader,toast,
+  beforeOpen:()=>{flushPendingRoomBuild();clearTimeout(_saveTimer)},
   readTemplates:()=>state.templates,
   writeTemplates:list=>{try{localStorage.setItem("ep_post_templates",JSON.stringify(list))}catch(e){/* квота */}}
 });
@@ -4618,15 +4715,35 @@ EPClientBook.attach({$,EP_DATA,EPPrefs,applyTerms,esc,
   fillCustomer:src=>fillReqBlock("customer",EPDocRequisites.CUSTOMER_FIELDS,src)});
 
 const planUnderlayControls=EPPlanUnderlay.attach({$,apply:box=>{
+  const target=EPFloorSettings.settings(state),placed=EPFloorSettings.worldBox(state,box);
+  if(!placed){toast("Слишком большой сдвиг подложки");return}
+  if(target!==state){
+    if(!target.plan)return;
+    target.planBox=placed;floorUI.render();persistProject();return;
+  }
   if(!state.planLoaded)return;
-  state.planBox=box;
-  const image=$("planImage");
-  planUnderlayControls.sync(box,image.naturalWidth,image.naturalHeight);
+  state.planBox=placed;
+  floorUI.syncUnderlay(true);
   applyPlanRotation();
   renderAnnotations();
   persistProject();
 }});
 
+const floorUI=EPFloors.attach({$,state,canvas,canvasScroll,clientToWorld,setView,updateZoomUi,
+  flushPendingRoomBuild,setTool,toast,markCanvasUsed,fitToScreen,scheduleSave,persistProject,updateStatus,
+  controls:planUnderlayControls,renderScaleRuler,flushRoomDraft,finishRoomLineChain,drawRoomLines,drawWalls,
+  promote:f=>{clearAnnotations();bumpPlanToken();EPFloorSettings.promote(state,f,applyPlanUnderlay)},
+  syncSettings:force=>{
+    floorUI.syncUnderlay(force);
+    if(force){
+      showClearPlanConfirm(false);
+      if(state.floors.length)leftPanel.primePlanSection();
+      updateScaleUi();updatePlanUi();applyPlanVisibility();syncRotationUi();
+    }
+  },
+  finish:()=>{applyPlanRotation();updateScaleUi();renderAnnotations();updatePlanUi();
+    renderAll();renderProperties();renderSummary();persistProject()}
+});
 new ResizeObserver(applyGridStyle).observe(canvasScroll);
 init().catch(e=>reportFailure("Инициализация не завершилась:",e));
 })();

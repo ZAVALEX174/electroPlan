@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
   <link rel="stylesheet" href="css/styles.css?v=20261213.1">
+  <link rel="stylesheet" href="css/floors.css?v=20261213.4">
+  <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -121,6 +123,13 @@
       <details class="pane" id="panePlan" open>
         <summary>Исходный план <span class="pane-status" id="planStatus"></span><span class="status-dot" id="planStatusDot" hidden></span></summary>
         <div class="pane-body">
+        <div id="floorTools">
+          <label id="floorChoice" hidden>Настройки этажа<select id="floorTarget" aria-label="Настройки этажа"></select></label>
+          <div class="floor-ops">
+            <button type="button" class="btn small" id="duplicateFloor">Дублировать этаж</button>
+            <button type="button" id="removeFloor" class="btn small danger" hidden>Удалить</button>
+          </div>
+        </div>
         <div class="upload-control">
           <label class="upload-btn">
             <input id="planUpload" type="file" accept=".png,.jpg,.jpeg,.jfif,.jpe,.pjpeg,.pjp,.webp,.gif,.bmp,.avif,.svg,.heic,.heif,.pdf,.dxf,.dwg,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,image/heic,application/pdf,application/dxf,application/acad,application/x-autocad,image/vnd.dwg,image/vnd.dxf" hidden>
@@ -145,6 +154,7 @@
             <p>JPG принимается; для фотоснимков чертежа возможны артефакты сжатия — чётче всего импортируются PNG и векторные форматы. Файлы обрабатываются локально и не отправляются во внешние сервисы. HEIC (фото с айфона) открывается библиотекой libheif, лицензия LGPL-3.0.</p>
           </div>
         </div>
+        <button class="btn ghost small" id="addFloorSide" type="button">＋ Добавить этаж</button>
         <div class="trace-panel">
           <!-- СКРЫТО ДО ГОТОВНОСТИ (решение владельца 21.09, перед показом заказчику): распознавание
                плана ещё не доведено. Элементы остаются в разметке — обработчики в app.js на их id
@@ -181,6 +191,19 @@
           <small class="hint-line">Стены, двери, окна нейросетью (~100 МБ при первом запуске)</small>
           <button class="text-action" id="clearAnnotateBtn" hidden>Убрать разметку</button>
           </div>
+          <details class="underlay-controls" id="planUnderlayControls" hidden>
+            <summary>Подогнать подложку</summary>
+            <form id="planUnderlayForm">
+              <small class="hint-line" id="floorOffsetHint" hidden>Сдвиг от угла этажа. Разметка и посты останутся на месте.</small>
+              <div class="underlay-fields">
+                <label for="planUnderlayX">Сдвиг X, px<input id="planUnderlayX" type="text" inputmode="decimal" autocomplete="off"></label>
+                <label for="planUnderlayY">Сдвиг Y, px<input id="planUnderlayY" type="text" inputmode="decimal" autocomplete="off"></label>
+                <label for="planUnderlayWidth">Ширина картинки, px<input id="planUnderlayWidth" type="text" inputmode="decimal" autocomplete="off"></label>
+              </div>
+              <small id="planUnderlayError" class="underlay-error hint-line" role="alert" hidden>Проверьте значения. Ширина и высота должны быть от 1 до 100 000 px.</small>
+              <button class="btn full" type="submit">Применить</button>
+            </form>
+          </details>
           <div class="scale-row">
             <button class="btn full" id="scaleBtn">Задать масштаб</button>
             <small class="hint-line" id="scaleHint">Масштаб не задан — площадь считается в пикселях</small>
@@ -209,18 +232,6 @@
             </label>
             <small class="hint-line" id="rotateModeHint">Поворачивается только чертёж-фон. Стены, комнаты и посты остаются на месте</small>
           </div>
-          <details class="underlay-controls" id="planUnderlayControls" hidden>
-            <summary>Подогнать подложку</summary>
-            <form id="planUnderlayForm">
-              <div class="underlay-fields">
-                <label for="planUnderlayX">Сдвиг X, px<input id="planUnderlayX" type="text" inputmode="decimal" autocomplete="off"></label>
-                <label for="planUnderlayY">Сдвиг Y, px<input id="planUnderlayY" type="text" inputmode="decimal" autocomplete="off"></label>
-                <label for="planUnderlayWidth">Ширина картинки, px<input id="planUnderlayWidth" type="text" inputmode="decimal" autocomplete="off"></label>
-              </div>
-              <small id="planUnderlayError" class="underlay-error hint-line" role="alert" hidden>Проверьте значения. Ширина и высота должны быть от 1 до 100 000 px.</small>
-              <button class="btn full" type="submit">Применить</button>
-            </form>
-          </details>
         </div>
         </div>
       </details>
@@ -243,6 +254,7 @@
              (.canvas-statusbar) — Редизайн, часть 3: там они всегда на виду и не прокручиваются вместе
              с левой панелью. Сами элементы (#orthoToggle/#snapGridToggle/#gridStepSelect) теперь живут
              в футере, здесь их больше нет. -->
+        <small id="floorMarkupHint" class="hint-line" hidden></small>
         <button class="btn full" id="roomsFromLinesBtn" style="margin-top:7px">Определить помещения по линиям</button>
         <small class="hint-line">Строит помещения по замкнутым контурам разметки (без загрузки чертежа)</small>
         <button class="text-action" id="clearRoomLinesBtn" style="margin-top:7px">Очистить разметку помещений</button>
@@ -297,15 +309,18 @@
         <button class="btn ghost small" id="clearBtn">Очистить холст</button>
       </div>
 
+      <nav id="floorNav" aria-label="Этажи"><div id="floorTabs"></div><button type="button" id="floorScaleBtn">Задать масштаб</button><span id="floorScaleHelp" role="status" hidden></span><button id="addFloor" type="button">＋ Добавить этаж</button></nav>
       <div class="canvas-scroll">
         <div class="canvas" id="canvas">
           <img id="planImage" alt="" hidden>
+          <div id="floorImages"></div>
           <svg id="roomsSvg"></svg>
           <svg id="detectSvg"></svg>
           <svg id="wallsSvg"></svg>
           <svg id="markupSvg"></svg>
           <svg id="scaleSvg"></svg>
           <svg id="linksSvg"></svg>
+          <div id="floorHandles"></div>
           <div class="detect-legend" id="detectLegend" hidden></div>
           <div class="canvas-empty" id="canvasEmpty">
             <div class="empty-icon">⌁</div>
@@ -797,7 +812,7 @@
     </div>
     <p class="scale-modal-copy" id="scaleSegmentInfo"></p>
     <label class="scale-modal-form">Реальная длина отрезка, метров
-      <input id="scaleLengthInput" type="number" min="0.01" step="0.1" value="1">
+      <input id="scaleLengthInput" type="text" inputmode="decimal" placeholder="Например, 3,64">
     </label>
     <div class="modal-footer">
       <button class="btn ghost" id="cancelScale" type="button">Отмена</button>
@@ -917,7 +932,7 @@
   <script src="js/catalog-vimar-discontinued.js?v=20261107.2"></script>
   <script src="js/catalogRemote.js?v=20261116.1"></script>
   <script src="js/data.js?v=20261116.1"></script>
-<script src="js/store.js?v=20260723"></script>
+<script src="js/store.js?v=20261213.3"></script>
 <script src="js/config.js?v=20261005.1"></script>
 <!-- Подтверждение необратимой команды повтором того же действия (у окна есть и нижняя, и
      верхняя граница). Общий модуль: им пользуются и перенумерация постов, и закрытие
@@ -999,7 +1014,7 @@
 <script src="js/postImage.js?v=20261213.1"></script>
 <script src="js/explodedView.js?v=20261113.1"></script>
 <script src="js/planRotate.js?v=20261004.2"></script>
-<script src="js/planUnderlay.js?v=20261205.1"></script>
+<script src="js/planUnderlay.js?v=20261213.4"></script>
 <script src="js/installSymbols.js?v=20261213.1"></script>
 <script src="js/installSymbolLayout.js?v=20261213.1"></script>
 <script src="js/planLabels.js?v=20261213.1"></script>
@@ -1053,8 +1068,9 @@
 <script src="js/wallScope.js?v=20260927.1"></script>
 <script src="js/postBuilder.js?v=20261213.1"></script>
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
-<script src="js/roomLineSync.js?v=20261213.2"></script>
-<script src="js/rooms.js?v=20261213.2"></script>
+<script src="js/roomLineSync.js?v=20261214.1"></script>
+<script src="js/floorScope.js?v=20261214.1"></script>
+<script src="js/rooms.js?v=20261214.1"></script>
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
@@ -1063,23 +1079,23 @@
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
      makeDraggable и placePendingAtEvent). -->
-<script src="js/canvasInput.js?v=20261030.1"></script>
+<script src="js/canvasInput.js?v=20261213.3"></script>
 <!-- Распознавание и разметка помещений: инструмент «Разметка» (линии, магниты, сборка помещений
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
      EPRoomDetect.attach(ctx) ДО EPCanvasInput.attach (тот берёт из него addRoomLinePoint). -->
-<script src="js/roomDetect.js?v=20261213.2"></script>
-<script src="js/history.js?v=20261205.1"></script>
+<script src="js/roomDetect.js?v=20261214.1"></script>
+<script src="js/history.js?v=20261213.3"></script>
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
      app.js, который держит буфер, ловит хоткеи и кладёт готовые посты в state. -->
-<script src="js/postCopy.js?v=20261107.2"></script>
+<script src="js/postCopy.js?v=20261214.1"></script>
 <!-- Копирование постов — оркестровка (Ctrl+C/Ctrl+V): буфер в памяти страницы, copyPosts/pastePosts,
      ответ «буфер не пуст?». Вынесено из app.js (Б9, И2). Грузится ДО app.js, который зовёт
      EPPostCopyUi.attach(ctx) ПОСЛЕ EPCanvasInput.attach (оттуда приходит canvasPointer). -->
 <script src="js/notices.js?v=20261018.1"></script>
 <script src="js/postCopyUi.js?v=20261107.2"></script>
-<script src="js/projectFile.js?v=20261115.2"></script>
+<script src="js/projectFile.js?v=20261213.3"></script>
 <script src="js/projectCatalog.js?v=20261115.1"></script>
 <!-- Окно «Данные проекта и КП» (#kpSetupModal): открыть/закрыть, авто-открытие на чистом старте
      (решение владельца 20.10). Чистая функция shouldOpenOnLoad + тонкий attach. До app.js. -->
@@ -1112,6 +1128,12 @@
 <script src="js/workspacePanels.js?v=20261206.3"></script>
 <script src="js/lightingGroupEdits.js?v=20261207.1"></script>
 <script src="js/lightingGroupsEditor.js?v=20261207.1"></script>
-<script src="js/app.js?v=20261213.2"></script>
+<script src="js/floorGeometry.js?v=20261214.1"></script>
+<script src="js/floorDialog.js?v=20261213.3"></script>
+<script src="js/floorSettings.js?v=20261213.4"></script>
+<script src="js/floorActions.js?v=20261213.4"></script>
+<script src="js/floorFrame.js?v=20261214.1"></script>
+<script src="js/floors.js?v=20261214.2"></script>
+<script src="js/app.js?v=20261214.1"></script>
 </body>
 </html>

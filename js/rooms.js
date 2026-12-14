@@ -196,7 +196,7 @@ function updateRoomLabelText(room){
    EPRoomOverlap/EPConfig — window-глобалы (сборщика нет, PLAN 2.2), берём через typeof-страховку: нет
    модуля или соседей → null, и правка ведёт себя как прежде (без зажима). */
 function overlapGuardFor(room){
-  const neighbors=state.rooms.filter(r=>r!==room&&r.id!==room.id&&r.polygon&&r.polygon.length>2);
+  const neighbors=state.rooms.filter(r=>r!==room&&r.id!==room.id&&r.floorId===room.floorId&&r.polygon&&r.polygon.length>2);
   if(!neighbors.length||typeof EPRoomOverlap==="undefined")return null;
   const polys=neighbors.map(r=>r.polygon);
   const opts={tol:(typeof EPConfig!=="undefined"?EPConfig.roomWeldTol:undefined)};
@@ -207,16 +207,17 @@ function svgTitle(node,text){const t=document.createElementNS(SVG_NS,"title");t.
 /* Изменение общей стены проверяем сразу для всех комнат в их НОВОМ положении.
    До отпускания мыши меняется только SVG, в историю попадёт один целый шаг. */
 function planLineEdit(room,after){
-  const next=EPRoomLineSync.sync(state.rooms,state.roomLines,room.id,room.polygon,after);
+  const next=state.floors?.length?EPFloorScope.sync(state,room,after,EPRoomLineSync)
+    :EPRoomLineSync.sync(state.rooms,state.roomLines,room.id,room.polygon,after);
   if(!next.accepted||!next.synced)return null;
   const opts={tol:EPConfig.roomWeldTol};
   for(let i=0;i<state.rooms.length;i++){
     const old=state.rooms[i],current=next.rooms[i];
     if(old.polygon===current.polygon)continue;
-    const neighbors=state.rooms.filter(r=>r!==old&&r.polygon?.length>=3);
+    const neighbors=state.rooms.filter(r=>r!==old&&r.floorId===old.floorId&&r.polygon?.length>=3);
     if(!neighbors.length)continue;
     const base=EPRoomOverlap.overlapEach(old.polygon,neighbors.map(r=>r.polygon),opts);
-    const polys=next.rooms.filter((r,j)=>i!==j&&r.polygon?.length>=3).map(r=>r.polygon);
+    const polys=next.rooms.filter((r,j)=>i!==j&&r.floorId===old.floorId&&r.polygon?.length>=3).map(r=>r.polygon);
     if(EPRoomOverlap.overlapGrew(current.polygon,polys,base,opts)>=0)return null;
   }
   return next;
@@ -259,7 +260,7 @@ function deleteVertex(room,index){
   if(!poly||index<0||index>=poly.length)return false;
   if(poly.length<=3){toast("В полигоне должно остаться не менее трёх вершин");return false}
   /* ч.2: снимок соседей/наложения — тот же overlapGuardFor, что у перетаскивания; нет соседей/модуля → null */
-  if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines)){
+  if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines,room.floorId)){
     if(!commitLineEdit(room,planLineEdit(room,poly.filter((_,k)=>k!==index))))return false;
     updateStatus("Вершина удалена · осталось "+room.polygon.length);
     return true;
@@ -329,7 +330,7 @@ function renderVertexHandles(svg,room){
       if(state.pending)return;   /* В11: в размещении вершину не добавляем — click всплывёт к canvas.onclick и поставит пост */
       e.preventDefault();e.stopPropagation();
       const midPoint={x:(p.x+next.x)/2,y:(p.y+next.y)/2};
-      if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines)){
+      if(room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines,room.floorId)){
         const after=poly.slice();
         after.splice(i+1,0,midPoint);
         if(!commitLineEdit(room,planLineEdit(room,after)))return;
@@ -373,7 +374,7 @@ function dragVertex(room,index,startEvent){
   const pg=svg.querySelector(`polygon[data-room-id="${room.id}"]`);
   const handle=svg.querySelectorAll(".vertex-handle")[index];
   const point=room.polygon[index];
-  const linked=room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines);
+  const linked=room.roomSource==="lines"&&EPRoomLineSync.linked(room.polygon,state.roomLines,room.floorId);
   let preview=null;
   const guard=linked?null:overlapGuardFor(room);   /* ч.2: снимок соседей/наложения на начало жеста — для зажима */
   let moved=false;   /* К13: было ли реальное перетаскивание — отличаем от чистого щелчка (только выделение) */

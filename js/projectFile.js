@@ -175,7 +175,12 @@ function attach(ctx) {
   async function openParsed(parsed) {
     /* Запись может не влезть в localStorage (особенно файл с большим планом и версией каталога).
        В этом случае текущий проект остаётся на месте; не меняем бланк и шаблоны попутно. */
-    try { ProjectStore.save(parsed.project); }
+    if(parsed.project.floors!=null){
+      try { parsed.project.floors=EPFloors.restore(parsed.project.floors); }
+      catch { toast("Не удалось прочитать этажи. Текущий проект сохранён."); return; }
+    }
+    ctx.beforeOpen?.();
+    try { if (await ProjectStore.save(parsed.project) === false) return; }
     catch (e) { toast("Проект не поместился в память браузера. Файл остался без изменений."); return; }
     /* бланк: своё главнее (mergePrefs вернёт только недостающие на этом компьютере ключи) */
     api.mergePrefs(parsed.prefs, api.pickPrefs(k => EPPrefs.get(k))).forEach(([k, v]) => EPPrefs.set(k, v));

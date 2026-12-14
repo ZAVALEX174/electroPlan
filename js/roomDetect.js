@@ -70,7 +70,7 @@ let _cvPromise=null;
    (по ТОЧКЕ ВНУТРИ контура EPGeom.roomMatchPoint, поэтому переносит поля и у Г/П-образных комнат, В13);
    здесь только применяем его план к свежепостроенным объектам. Ручные комнаты (autoPolygon===false) не
    источники и не цели. */
-function carryUserRoomFields(oldAutoRooms,newRooms){
+function carryUserRoomFields(oldAutoRooms,newRooms,scope=null){
   /* В16 (владелец: «поправленная — главная, СО СВОИМ названием, схемой и ценой; второй комнаты поверх
      неё не появляется»). Пересчёт строит авто-комнаты из тех же линий ПОВЕРХ вручную поправленной
      (autoPolygon===false) — её линии ведь остались. Такие авто-дубли убираем СРАЗУ, ДО переноса полей и
@@ -78,7 +78,7 @@ function carryUserRoomFields(oldAutoRooms,newRooms){
      и она пропала бы навсегда. Поправленная НИЧЕГО не получает — остаётся со своими полями. Правило «что
      накрыто» целиком в EPRoomCarry.coveredByManual. newRooms уже лежат в state.rooms (их туда положил
      вызывающий) — вычёркиваем дубли и оттуда, и из целей carry/памяти. */
-  const manual=(state.rooms||[]).filter(r=>r.autoPolygon===false);
+  const manual=(state.rooms||[]).filter(r=>r.autoPolygon===false&&(!scope||scope.owns(r)));
   let targets=newRooms;
   if(manual.length){
     const drop=new Set(EPRoomCarry.coveredByManual(manual,newRooms,EPGeom).dropIds);
@@ -91,7 +91,8 @@ function carryUserRoomFields(oldAutoRooms,newRooms){
      (контур разомкнут), а перерисуют стену — вернётся со СВОИМИ полями. Память живёт в state (кладётся
      в проект в projectSnapshot, переживает автосейв/перезагрузку); правило её жизни целиком в модуле —
      здесь только читаем прежнюю и пишем обновлённую. */
-  const res=EPRoomCarry.reconcile(oldAutoRooms,targets,state.roomFieldMemory,EPGeom);
+  const res=scope?EPFloorScope.reconcile(scope,oldAutoRooms,targets,state.roomFieldMemory,EPRoomCarry,EPGeom)
+    :EPRoomCarry.reconcile(oldAutoRooms,targets,state.roomFieldMemory,EPGeom);
   state.roomFieldMemory=res.memory;
   res.transfers.forEach(t=>{
     const room=newRooms.find(r=>r.id===t.toId);
@@ -228,7 +229,7 @@ async function detectRoomsML(){
 /* ---- Линии разметки помещений (Этап 2): отдельный слой #markupSvg.
    Чистая геометрия магнитов и пересечений — в EPGeom (тестируется), здесь только
    работа с DOM/state и оркестровка рисования цепочки. ---- */
-function makeRoomLine(a,b){return {id:uid("rline_"),a:{x:a.x,y:a.y},b:{x:b.x,y:b.y}}}
+function makeRoomLine(a,b){return {...(state.floors?.length?{floorId:state.floorTarget}:{}),id:uid("rline_"),a:{x:a.x,y:a.y},b:{x:b.x,y:b.y}}}
 
 /* Магнит: конец линии → пересечение линий → ТЕЛО линии (в этом порядке приоритета).
    Тело идёт последним: точные привязки (конец, пересечение) должны его перебивать,
@@ -238,11 +239,12 @@ function makeRoomLine(a,b){return {id:uid("rline_"),a:{x:a.x,y:a.y},b:{x:b.x,y:b
    Радиус — из EPConfig, не зашит в код (PLAN 2.3). null — если рядом ничего нет. */
 function roomLineMagnet(x,y,radius){
   const pt={x,y};
-  const ep=EPGeom.nearestEndpoint(pt,state.roomLines,radius);
+  const lines=state.floors?.length?EPFloorScope.select(state,state.roomLinePoints.length?state.floorTarget:EPFloorScope.at(state,x,y)).local(state.roomLines):state.roomLines;
+  const ep=EPGeom.nearestEndpoint(pt,lines,radius);
   if(ep)return {x:ep.x,y:ep.y,kind:"endpoint"};
-  const ix=EPGeom.nearestIntersection(pt,state.roomLines,radius);
+  const ix=EPGeom.nearestIntersection(pt,lines,radius);
   if(ix)return {x:ix.x,y:ix.y,kind:"intersection"};
-  const bp=EPGeom.nearestSegmentPoint(pt,state.roomLines,radius);
+  const bp=EPGeom.nearestSegmentPoint(pt,lines,radius);
   if(bp)return {x:bp.x,y:bp.y,kind:"segment"};
   return null;
 }
@@ -272,6 +274,13 @@ function resolveRoomLinePoint(rawX,rawY,shiftKey){
 function finishRoomLineChain(){state.roomLinePoints=[];state.roomLineIds=[];state.roomLineHover=null}
 function addRoomLinePoint(e){
   const raw=clientToWorld(e.clientX,e.clientY);   /* единое правило экран→мир с углом мира (Б3 ч.2а) */
+  if(state.floors?.length){
+    const id=EPFloorScope.at(state,raw.x,raw.y);
+    if(id&&id!==state.floorTarget){
+      if(state.roomLinePoints.length){toast("Завершите разметку этажа клавишей Enter");return}
+      ctx.selectFloor(id);
+    }
+  }
   const p=resolveRoomLinePoint(raw.x,raw.y,e.shiftKey);
   markCanvasUsed();
   if(p.closing){
@@ -309,6 +318,7 @@ function removeLastRoomLinePoint(){
   updateStatus(state.roomLinePoints.length?`Точка снята · в цепочке ${state.roomLinePoints.length}`:"Цепочка очищена — поставьте первую точку");
 }
 function removeRoomLine(id){
+  if(state.floors?.length){const line=state.roomLines.find(l=>l.id===id);if(line)ctx.selectFloor(line.floorId)}
   state.roomLines=state.roomLines.filter(l=>l.id!==id);
   scheduleRoomsFromLines();   /* до фиксации шага (см. addRoomLinePoint): помечает правку линий (Б4 п.1) */
   refreshAfterRoomAssignments(()=>{drawRoomLines();renderRooms()}, scheduleSave);
@@ -317,7 +327,13 @@ function clearRoomLines(){
   /* «Очистить разметку» — явный сброс всей планировки по линиям: вместе с линиями забываем и память
      полей исчезнувших комнат (В15 Ж5), иначе набор «прилип» бы к новой комнате, нарисованной позже
      в том же месте, — для человека это разметка с нуля, а не продолжение старой. */
-  state.roomLines=[];state.roomFieldMemory=[];finishRoomLineChain();
+  if(state.floors?.length){
+    ctx.flushPendingRoomBuild?.();
+    const scope=EPFloorScope.select(state);
+    state.roomLines=scope.other(state.roomLines);
+    state.roomFieldMemory=scope.other(state.roomFieldMemory);
+  }else{state.roomLines=[];state.roomFieldMemory=[]}
+  finishRoomLineChain();
   refreshAfterRoomAssignments(()=>{drawRoomLines();renderRooms()}, scheduleSave);
   toast("Разметка помещений очищена");
 }
@@ -375,7 +391,8 @@ function drawRoomLineChain(svg){
 function buildRoomsFromLines(opts){
   opts=opts||{};
   const silent=opts.silent===true;
-  const lines=state.roomLines;
+  const scope=state.floors?.length?EPFloorScope.select(state,opts.floorId):null;
+  const lines=scope?scope.local(state.roomLines):state.roomLines;
   if(!lines||!lines.length){if(!silent)toast("Нет линий разметки — нарисуйте контур инструментом «Разметка»");return}
   /* сетка запасного прохода — по bounding box самой разметки (бесконечный холст),
      а не по размеру блока: линии бывают где угодно. Основной проход (грани графа)
@@ -399,16 +416,16 @@ function buildRoomsFromLines(opts){
     return;
   }
   /* уничтожаемые авто-комнаты — источники переноса ручных полей на новые (по геометрии) */
-  const oldAuto=state.rooms.filter(r=>r.autoPolygon);
+  const oldAuto=state.rooms.filter(r=>r.autoPolygon&&(!scope||scope.owns(r)));
   /* ручные контуры (autoPolygon===false) переживают пересчёт — как в detectRooms* */
-  state.rooms=state.rooms.filter(r=>!r.autoPolygon);
-  const kept=state.rooms.length;
+  state.rooms=state.rooms.filter(r=>!r.autoPolygon||(scope&&!scope.owns(r)));
+  const kept=scope?scope.local(state.rooms).length:state.rooms.length;
   /* Ч.1 «комнаты не налезают»: новая грань не строится поверх уже размещённой комнаты. Контуры
      переживших пересчёт комнат (они и есть «уже существующие с контуром») режут свежие грани — клин,
      заехавший внутрь, обрезается по их границе, спорная область остаётся у прежней комнаты (решение
      владельца 30.10). Касание по общей стене наложением не считается. Вся геометрия — в EPRoomOverlap;
      при отсутствии существующих комнат ветку не трогаем (обычный случай, поведение не меняется). */
-  const existing=state.rooms.filter(r=>r.polygon&&r.polygon.length>=3);
+  const existing=state.rooms.filter(r=>r.polygon&&r.polygon.length>=3&&(!scope||scope.owns(r)));
   const faceRooms=existing.length
     ? EPRoomOverlap.clipRoomsAgainst(res.rooms,existing.map(r=>r.polygon),
         {geom:EPGeom,faces:EPRoomsFromLines,tol:EPConfig.roomWeldTol,minArea:EPConfig.roomMinAreaPx})
@@ -421,9 +438,10 @@ function buildRoomsFromLines(opts){
     /* roomSource — признак способа получения контура (по линиям/по сетке): запасной
        проход не подменяет основной молча, источник виден и в state, и в отчётах */
     const room={id:uid("room_"),name:"Помещение "+(++next),area:"",polygon:poly,autoPolygon:true,roomSource:rm.source,seedX:nm.x,seedY:nm.y,x:c.x-45,y:c.y-16};
+    if(scope)room.floorId=scope.floor.id;
     state.rooms.push(room);built.push(room);
   });
-  carryUserRoomFields(oldAuto,built);   /* вернуть имя/площадь, введённые вручную, на совпавшие комнаты */
+  carryUserRoomFields(oldAuto,built,scope);   /* вернуть имя/площадь, введённые вручную, на совпавшие комнаты */
   refreshAfterRoomAssignments(renderAll, persistProject);
   if(!silent){
     /* считаем по ФАКТИЧЕСКИ построенным комнатам (built): обрезка по уже размещённым (ч.1) могла
@@ -456,7 +474,7 @@ canvasScroll.addEventListener("pointermove",e=>{
 $("clearRoomLinesBtn").onclick=clearRoomLines;
 $("detectRoomsBtn").onclick=detectRooms;
 $("detectRoomsMlBtn").onclick=detectRoomsML;
-$("roomsFromLinesBtn").onclick=()=>buildRoomsFromLines();   /* явный запуск — не в silent-режиме */
+$("roomsFromLinesBtn").onclick=()=>{ctx.flushPendingRoomBuild?.();buildRoomsFromLines()};   /* явный запуск — не в silent-режиме */
 
 return {addRoomLinePoint,drawRoomLines,finishRoomLineChain,removeLastRoomLinePoint,buildRoomsFromLines};
 }

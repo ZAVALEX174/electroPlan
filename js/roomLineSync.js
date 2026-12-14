@@ -130,8 +130,8 @@ function sync(rooms,lines,roomId,before,after){
 }
 /* Удалённая целиком разметка не должна блокировать ручную правку комнаты.
    Для частичного совпадения проверяем конкретный узел через sync. */
-function linked(poly,lines){
-  return lines.some(l=>poly.some((p,i)=>same(p,l.a)||same(p,l.b)||overlaps(p,poly[(i+1)%poly.length],l.a,l.b)));
+function linked(poly,lines,floorId){
+  return lines.some(l=>(!floorId||l.floorId===floorId)&&poly.some((p,i)=>same(p,l.a)||same(p,l.b)||overlaps(p,poly[(i+1)%poly.length],l.a,l.b)));
 }
 const api={sync,linked};
 if(typeof window!=="undefined")window.EPRoomLineSync=api;

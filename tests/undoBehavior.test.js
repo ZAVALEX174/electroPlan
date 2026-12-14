@@ -74,6 +74,7 @@ function makeApp() {
   };
   const spies = { setWorldAngle: [], store: null, bump: 0 };
   const ctx = {
+    floorUI: {render() {}},
     state, EP_DATA: { settings: freshDefaults() }, EPEstimate, EPOfferOptions,
     EPHistory, EPPlanRotate, EPPlanUnderlay, EPConfig: { historyLimit: 50, autosaveDelay: 700 },
     Date, console, $: dom.$,
@@ -265,6 +266,7 @@ function makeRoomApp() {
     planLabel: "", selected: null, pending: null, wallPoints: [], scalePoints: [] };
   let tid = 0; const timers = new Map();
   const ctx = {
+    floorUI: {render() {}},
     state, EP_DATA: { settings: freshDefaults() }, EPEstimate, EPOfferOptions, EPHistory, EPPlanRotate, EPPlanUnderlay, EPConfig, EPGeom, EPViewport,
     EPRoomsFromLines, EPRoomCarry, Date, console, Math, $: dom.$,
     ProjectStore: { save: () => {} },

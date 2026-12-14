@@ -21,7 +21,8 @@
    владельца: нарисованное (devices/posts/rooms/walls/autoWalls/roomLines), память полей исчезнувших
    комнат, масштаб (pxPerMeter/scaleSegment), оба угла (подложки planRotation и всего плана worldAngle)
    и сама ПОДЛОЖКА-ЧЕРТЁЖ (plan — data-URL растра, planLabel — имя файла; часть Б): загрузка чертежа,
-   «Убрать план» и «Очистить холст» отменяются по шагу назад.
+   «Убрать план» и «Очистить холст» отменяются по шагу назад. floors хранит подложки и геометрию
+   этажей, их добавление, перенос и изменение также входят в историю.
    НЕ входят: terms/docHeader/offerOptions/assemblyView (настройки сделки), view/orthoMode/snapGrid/
    gridStep/rotateTarget (вид и режимы), name/savedAt (метаданные снимка). ОСОБЫЙ СЛУЧАЙ planVisibility
    («показана/бледная/скрыта», клавиша B): отдельным шагом НЕ является (переключение видимости не
@@ -30,7 +31,7 @@
    так откат «Убрать план» возвращает ту видимость, что была до удаления. Поля поста (скидка позиции,
    тип стены, подсветка, группы/номера проходных) едут внутри самих объектов posts. */
 const PLAN_FIELDS = ["devices", "posts", "rooms", "walls", "autoWalls", "roomLines",
-  "roomFieldMemory", "pxPerMeter", "scaleSegment", "planRotation", "worldAngle", "plan", "planBox", "planLabel"];
+  "roomFieldMemory", "pxPerMeter", "scaleSegment", "planRotation", "worldAngle", "plan", "planBox", "planLabel", "floors"];
 
 /* ПРОИЗВОДНЫЕ ПОЛЯ, которые renderAll пересчитывает САМ из геометрии и поэтому НЕ считаются
    изменением плана. Иначе каждый renderAll после применения снимка менял бы их заново и порождал
@@ -67,6 +68,7 @@ function planOf(snapshot) {
     autoWalls: Array.isArray(s.autoWalls) ? s.autoWalls : [],
     roomLines: Array.isArray(s.roomLines) ? s.roomLines : [],
     roomFieldMemory: Array.isArray(s.roomFieldMemory) ? s.roomFieldMemory : [],
+    floors: Array.isArray(s.floors) ? s.floors : [],
     pxPerMeter: s.pxPerMeter == null ? null : s.pxPerMeter,
     scaleSegment: s.scaleSegment || null,
     planRotation: s.planRotation == null ? 0 : s.planRotation,
@@ -110,7 +112,10 @@ function planKey(snapshot) {
        НЕ входит — её переключение шагом не является. */
     planFp: planFp(s.plan),
     planBox: s.plan ? s.planBox || null : null,
-    planLabel: s.planLabel || ""
+    planLabel: s.planLabel || "",
+    /* Снимок хранит подложки всех этажей, ключ сравнивает только их отпечатки. */
+    floors: (Array.isArray(s.floors) ? s.floors : []).map(f => f && typeof f === "object"
+      ? Object.assign({}, f, { plan: undefined, planFp: planFp(f.plan) }) : f)
   };
   return JSON.stringify(norm);
 }
@@ -131,13 +136,16 @@ function create(limit) {
      строки, массивы, простые объекты), поэтому копируем тем же JSON-кругом, что и хранилище проекта.
      На отдаче (undo/redo) отдаём ЕЩЁ одну копию — чтобы последующие правки живого state не портили
      запись в стеке. */
-  /* ⚠️ КЛОН ПОЛЕЙ ПЛАНА БЕЗ КОПИИ ПОДЛОЖКИ. Всё, кроме plan, — чистые данные (числа, строки, массивы,
+  /* ⚠️ КЛОН ПОЛЕЙ ПЛАНА БЕЗ КОПИИ ПОДЛОЖЕК (plan и floors[].plan). Всё, кроме plan, — чистые данные (числа, строки, массивы,
      простые объекты): копируем JSON-кругом, как хранилище проекта. Строку data-URL (plan) через JSON НЕ
      гоняем — она в десятки МБ, а строки в JS неизменяемы: достаточно сохранить ТУ ЖЕ ссылку. */
   const clonePlanFields = p => {
     const url = p.plan;
-    const c = JSON.parse(JSON.stringify(Object.assign({}, p, { plan: null })));
+    const floors = Array.isArray(p.floors) ? p.floors : [];
+    const metadata = floors.map(f => f && typeof f === "object" ? Object.assign({}, f, { plan: null }) : f);
+    const c = JSON.parse(JSON.stringify(Object.assign({}, p, { plan: null, floors: metadata })));
     c.plan = url == null ? null : url;
+    c.floors.forEach((f, i) => { if (f && typeof f === "object") f.plan = floors[i].plan == null ? null : floors[i].plan; });
     return c;
   };
   /* Запись шага. prevPlan — план предыдущей головы: если подложка не изменилась (совпал отпечаток),
@@ -147,6 +155,12 @@ function create(limit) {
   const mk = (snap, prevPlan) => {
     const p = planOf(snap);
     if (prevPlan && planFp(p.plan) === planFp(prevPlan.plan)) p.plan = prevPlan.plan;
+    /* Идентификатор устойчив при перестановке этажей, индекс массива для этого не годится. */
+    const previousFloors = new Map((prevPlan && prevPlan.floors || []).filter(f => f && f.id != null).map(f => [f.id, f]));
+    p.floors = p.floors.map(f => {
+      const previous = f && previousFloors.get(f.id);
+      return previous && planFp(f.plan) === planFp(previous.plan) ? Object.assign({}, f, { plan: previous.plan }) : f;
+    });
     return { plan: clonePlanFields(p), key: planKey(snap) };
   };
   const give = plan => clonePlanFields(plan);

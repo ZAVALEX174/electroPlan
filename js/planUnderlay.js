@@ -60,12 +60,12 @@ function attach({ $, apply }) {
   let current = null;
   let visibleWidth = 0;
 
-  function sync(box, natW, natH) {
+  function sync(box, natW, natH, force=false) {
     const next = normalize(box);
     const nextWidth = next ? (natW > 0 && natH > 0 ? contain(next, natW, natH).width : next.width) : 0;
     panel.hidden = !next;
     if (!next) panel.open = false;
-    if (next && current && next.x === current.x && next.y === current.y &&
+    if (!force && next && current && next.x === current.x && next.y === current.y &&
       next.width === current.width && next.height === current.height && nextWidth === visibleWidth) return;
 
     current = next;

@@ -1,0 +1,30 @@
+/* Диалог добавления этажа. Общие токены и кнопки — из styles.css. */
+.ep-floor-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 40px);margin:auto;padding:24px;border:1px solid var(--line-strong);border-radius:18px;color:var(--text);background:var(--panel);box-shadow:0 24px 80px rgba(11,40,68,.28);overflow:auto;font-size:13px}
+.ep-floor-dialog::backdrop{background:rgba(11,40,68,.58);backdrop-filter:blur(4px)}
+.ep-floor-form{display:grid;gap:16px;margin:0}
+.ep-floor-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.ep-floor-header h2{margin:4px 0 0;font-size:22px;line-height:1.2}
+.ep-floor-description{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.ep-floor-name{display:grid;gap:7px;font-size:12px;font-weight:800}
+.ep-floor-name input{width:100%;padding:11px 12px;border:1px solid var(--line-strong);border-radius:8px;color:var(--text);background:#fff;font-size:14px;font-weight:400}
+.ep-floor-name input[aria-invalid=true]{border-color:var(--danger)}
+.ep-floor-dialog :is(input,button,select):focus-visible{outline:3px solid #70b7e9;outline-offset:3px}
+.ep-floor-drop{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;padding:22px 18px;border:1.5px dashed #9cbcd6;border-radius:12px;background:#f7fafc;text-align:center;transition:background .15s,border-color .15s}
+.ep-floor-drop.dragging{border-color:var(--blue);background:var(--blue-soft)}
+.ep-floor-drop-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:var(--blue);background:var(--blue-soft);font-size:24px}
+.ep-floor-drop>span{font-size:12px;color:var(--muted)}
+.ep-floor-drop small{max-width:380px;color:var(--muted);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.ep-floor-preview{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ep-floor-preview img{display:block;width:100%;height:180px;object-fit:contain;padding:10px;background:#f6f8fa}
+.ep-floor-preview figcaption{display:grid;gap:4px;padding:10px 12px;border-top:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+.ep-floor-preview figcaption span{color:var(--muted);font-size:11px}
+.ep-floor-page{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel-soft)}
+.ep-floor-page label{display:grid;flex:1;gap:6px;min-width:130px;font-size:12px;font-weight:700}
+.ep-floor-page select{padding:9px;border:1px solid var(--line-strong);border-radius:7px;background:#fff}
+.ep-floor-status{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.ep-floor-status:empty{display:none}
+.ep-floor-error{margin:0;padding:10px 12px;border:1px solid #edc3c8;border-radius:8px;color:#a52e3e;background:#fff4f5;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.ep-floor-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:2px;padding-top:16px;border-top:1px solid var(--line)}
+.ep-floor-dialog [hidden]{display:none!important}
+.ep-floor-dialog button:disabled{opacity:.5;cursor:wait}
+@media(max-width:520px){.ep-floor-dialog{padding:18px;max-height:calc(100dvh - 24px)}.ep-floor-footer{display:grid;grid-template-columns:1fr 1fr}.ep-floor-footer [data-add]{grid-column:1/-1}.ep-floor-preview img{height:140px}}

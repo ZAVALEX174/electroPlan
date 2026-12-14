@@ -236,6 +236,14 @@ function makeDraggable(el,obj,kind){
     mode="idle";dragMap=null;switched=false;
   }
   function finishDrag(){
+    if(state.floors?.length){
+      const moved=group?group.map(m=>m.obj):[obj];
+      for(const item of moved)if(!item.polygon?.length){
+        const x=item.x+(kind==="room"?55:12),y=item.y+(kind==="room"?18:12);
+        const dst=state.floors.find(({box:b})=>x>=b.x&&x<=b.x+b.width&&y>=b.y&&y<=b.y+b.height);
+        if(dst)item.floorId=dst.id;
+      }
+    }
     if(kind==="room"){
       if(obj.polygon&&obj.polygon.length>2){
         /* Контурная комната: переместилась только экранная подпись, якорь привязки постов не меняем. */
