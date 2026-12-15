@@ -58,3 +58,12 @@
 .floor-size::after{content:"";width:calc(8px * var(--floor-zoom,1));aspect-ratio:1;border:calc(1.5px * var(--floor-zoom,1)) solid var(--blue);background:white;border-radius:20%}
 .floor-size:hover::after{background:var(--blue)}
 .canvas.drawing .floor-size{pointer-events:none}
+
+.main-panel:has(#floorLightNav:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto auto}
+#floorLightNav:not([hidden]){display:flex;align-items:center;gap:8px;overflow-x:auto;background:var(--blue-soft);padding:6px 12px;color:var(--blue-dark);font-size:12px;white-space:nowrap}
+#floorLightNav strong:not(:first-child){border-left:1px solid var(--line);padding-left:12px}
+#floorLightNav button{flex:none;font:inherit;font-weight:600;background:white;color:var(--blue-dark);border:1px solid #9dbddd;border-radius:6px;padding:6px 10px;cursor:pointer}
+#floorLightNav button:hover,#floorLightNav button:focus-visible{background:var(--blue-dark);color:white}
+.canvas .plan-icon.post.light-peer{outline:3px solid #02877a;outline-offset:3px}
+.light-floor-name{font-size:12px;color:#075e56;background:#dcf5f0;padding:3px 7px;border-radius:5px;overflow-wrap:anywhere}
+.light-floor-hint{grid-column:1/-1;color:#075e56;overflow-wrap:anywhere;font-weight:600}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
   <link rel="stylesheet" href="css/styles.css?v=20261213.1">
-  <link rel="stylesheet" href="css/floors.css?v=20261213.4">
+  <link rel="stylesheet" href="css/floors.css?v=20261214.3">
   <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
 </head>
 <body>
@@ -335,6 +335,7 @@
         <div class="canvas-dropzone" id="canvasDropzone" aria-hidden="true"><span>Отпустите, чтобы загрузить план</span></div>
       </div>
 
+      <nav id="floorLightNav" aria-label="Связанные посты освещения" hidden></nav>
       <!-- СТРОКА ПОД ХОЛСТОМ (Редизайн, часть 3 по макету дизайнера), слева направо: подсказка инструмента
            (#status) · «Итого» (зеркалит #grandTotal, видно только на узких экранах <1100px) · счётчик
            «Постов · Комнат» (#statusCounts) · режимы черчения Орто/Сетка/шаг. Режимы переехали СЮДА из
@@ -848,7 +849,7 @@
       <h2 id="lightingGroupsEditorTitle">Задать группы света</h2>
       <button class="modal-close" id="lightingGroupsEditorClose" type="button" aria-label="Закрыть без сохранения">×</button>
     </div>
-    <p class="lighting-groups-hint" id="lightingGroupsEditorHint">Группа света связывает клавиши в помещении. Одинаковый № проходной связывает разные посты по всему проекту.</p>
+    <p class="lighting-groups-hint" id="lightingGroupsEditorHint">Группа света связывает клавиши в помещении. Одинаковый № проходной связывает разные посты по всему проекту, в том числе на разных этажах. После сохранения выберите пост на плане для перехода между этажами.</p>
     <div class="lighting-groups-list" id="lightingGroupsEditorList"></div>
     <p class="lighting-groups-error" id="lightingGroupsEditorError" role="alert" hidden></p>
     <div class="modal-footer">
@@ -1127,13 +1128,14 @@
 <script src="js/leftPanel.js?v=20261030.2"></script>
 <script src="js/workspacePanels.js?v=20261206.3"></script>
 <script src="js/lightingGroupEdits.js?v=20261207.1"></script>
-<script src="js/lightingGroupsEditor.js?v=20261207.1"></script>
+<script src="js/floorLighting.js?v=20261214.1"></script>
+<script src="js/lightingGroupsEditor.js?v=20261214.1"></script>
 <script src="js/floorGeometry.js?v=20261214.1"></script>
 <script src="js/floorDialog.js?v=20261213.3"></script>
 <script src="js/floorSettings.js?v=20261213.4"></script>
 <script src="js/floorActions.js?v=20261213.4"></script>
 <script src="js/floorFrame.js?v=20261214.1"></script>
 <script src="js/floors.js?v=20261214.2"></script>
-<script src="js/app.js?v=20261214.1"></script>
+<script src="js/app.js?v=20261214.3"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 
 const text = value => value == null ? "" : String(value);
 
-function attach({ $, read, apply, fieldMax }) {
+function attach({ $, read, apply, fieldMax, locations }) {
   const modal = $("lightingGroupsEditorModal");
   const list = $("lightingGroupsEditorList");
   const error = $("lightingGroupsEditorError");
@@ -40,12 +40,15 @@ function attach({ $, read, apply, fieldMax }) {
     list.replaceChildren();
     error.hidden = true;
     const posts = read();
+    const places = locations?.();
     for (const post of posts) {
       if (!post.keys.length) continue;
       const section = element("section", "lighting-group-post");
       const heading = element("div", "lighting-group-post-head");
       const title = "Пост № " + text(post.number);
       heading.append(element("h3", "", title));
+      const place = places?.get(post.id);
+      if (place?.floor) heading.append(element("b", "light-floor-name", place.floor));
       const details = [post.room, post.name].filter(Boolean).join(" · ");
       if (details) heading.append(element("span", "", details));
       section.append(heading);
@@ -69,10 +72,17 @@ function attach({ $, read, apply, fieldMax }) {
         row.crossInput = cross.input;
         rows.push(row);
         keyRow.append(identity, group.label, cross.label);
+        if (places) {
+          row.place = place;
+          row.hint = element("small", "light-floor-hint");
+          keyRow.append(row.hint);
+          cross.input.addEventListener("input", () => EPFloorLighting.preview(rows));
+        }
         section.append(keyRow);
       }
       list.append(section);
     }
+    if (places) EPFloorLighting.preview(rows);
     saveButton.disabled = rows.length === 0;
     if (!rows.length) {
       list.append(element("p", "lighting-group-empty",

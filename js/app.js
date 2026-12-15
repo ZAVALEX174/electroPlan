@@ -1148,7 +1148,7 @@ function getObjectsInRoom(roomId){
 
 function renderAll(){
   recalculateRoomAssignments();
-  renderDevices();renderPosts();renderRooms();drawWalls();drawRoomLines();renderGroupLinks();
+  renderDevices();renderPosts();renderRooms();drawWalls();drawRoomLines();renderGroupLinks();renderFloorLighting();
   scheduleSave();   /* renderAll идёт после каждой правки состояния — точка автосохранения */
 }
 /* ⚠️ ЕДИНАЯ ТОЧКА «НАСТРОЙКА ПРОЕКТА ИЗМЕНИЛАСЬ». Обработчик настройки пишет значение
@@ -1431,6 +1431,11 @@ function postGroupsPropHtml(post){
     +`<small class="prop-hint">Проходную задаёт НОМЕР: одинаковый номер у мест управления разных постов свяжет их в одну проходную. `
     +`Имя группы — только для документов. Без номера место — обычный выключатель; номер, имя и механизм задаются в конструкторе: «Редактировать».</small></div>`;
 }
+function renderFloorLighting(){
+  EPFloorLighting.render({state,nav:$("floorLightNav"),canvas,keySlotKind,
+    jump:id=>EPFloorLighting.focus(id,{state,floorUI,selectEntity,view,viewportCenter,setView,
+      updateZoomUi,scheduleSave,half:POST_ICON_HALF})});
+}
 function renderProperties(){
   flushRoomDraft();   /* §7.1: правило «сначала закоммить черновик» в одной точке — покрывает все ~25 вызовов */
   /* Список готовых постов сужается по цвету накладки ВЫБРАННОЙ комнаты (ОТДЕЛКА-ПОРЯДОК, п.5). Держим
@@ -1446,6 +1451,7 @@ function renderProperties(){
   if(state.selected&&state.selected.kind==="posts")
     state.selected=EPSelection.normalize(state.selected.ids,state.posts.map(p=>p.id));
   updateSelectionCount();
+  if(state.floors?.length>1)renderFloorLighting();
   /* Краткий статус секции «Свойства» (Редизайн 2): что выбрано. По умолчанию пусто — ветки ниже
      ставят подпись выбранного (№ поста / имя комнаты / имя элемента / «Стена» / «Постов: N»). Это
      ОТРАЖЕНИЕ выделения, логику свойств не трогает. */
@@ -4531,6 +4537,7 @@ topbar.syncProjectName();   /* показать строку сразу на з�
 let lightingGroupsBaseline=[];
 const lightingGroupsEditor=EPLightingGroupsEditor.attach({
   $,fieldMax:EPBuilderSlots.GROUP_NAME_MAX,
+  locations:()=>state.floors.length>1?EPFloorLighting.locations(state):null,
   read:()=> (lightingGroupsBaseline=EPLightingGroupEdits.rows(state.posts,state.rooms,{
     keySlotKind,
     moduleLayout:post=>EPPosts.moduleLayout(post.mechanismIds,{product,mechanismSpan:spanForFrame(frameProduct(post.frameId))}),
