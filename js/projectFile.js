@@ -216,8 +216,27 @@ function attach(ctx) {
   /* Чистим проект в браузере и перезагружаем страницу: init без проекта ставит дефолты — самый
      надёжный «с нуля» (разведка, решение 4). Бланк человека и шаблоны (EPPrefs/ep_post_templates) при
      этом остаются — чистим только снимок проекта. */
-  function startNew() { ProjectStore.clear(); location.reload(); }
+  let startingNew = false;
+  async function startNew() {
+    if (startingNew) return;
+    startingNew = true;
+    ctx.beforeOpen?.();
+    let timer = null;
+    try {
+      const pending = ProjectStore.clear();
+      if (pending && typeof pending.then === "function") {
+        await Promise.race([
+          pending,
+          new Promise(resolve => { timer = setTimeout(resolve, ctx.clearTimeoutMs || 1500); })
+        ]);
+      }
+    } catch (e) {} finally {
+      if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+    }
+    location.reload();
+  }
   function newProject() {
+    if (startingNew) return;
     if (isClean()) { startNew(); return; }
     askConfirm({
       title: "Новый проект",

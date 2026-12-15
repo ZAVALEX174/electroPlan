@@ -37,7 +37,7 @@ async function record(mode,run){
     }catch(e){reject(e)}
   });
 }
-function removeRecord(token){if(token)record("readwrite",store=>store.delete(token)).catch(()=>{})}
+function removeRecord(token){return token?record("readwrite",store=>store.delete(token)).catch(()=>{}):undefined}
 function quota(e){return e&&(e.name==="QuotaExceededError"||e.code===22||e.code===1014)}
 const api={
   key:"electroplan_current_project",
@@ -73,9 +73,9 @@ const api={
   },
   clear(){
     revision++;
-    const previous=marker(localStorage.getItem(this.key));
-    localStorage.removeItem(this.key);
-    if(previous)removeRecord(previous.token);
+    let previous=null;
+    try{previous=marker(localStorage.getItem(this.key));localStorage.removeItem(this.key)}catch{}
+    if(previous)return removeRecord(previous.token);
   }
 };
 window.ProjectStore=api;
