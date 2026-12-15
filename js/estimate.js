@@ -42,7 +42,7 @@ const billableLighting = rows => (Array.isArray(rows) ? rows : []).filter(r => r
    ОТДЕЛЬНЫЕ позиции состава и в слагаемое цены идут только строки клавиш (kind!=="integrated");
    строки цельных изделий уходят в подмену mechanismIds. Строки без kind (старые вызовы, документы
    без групп) считаются клавишами — поведение прежнее. */
-const separateLighting = rows => (Array.isArray(rows) ? rows : []).filter(r => r && r.kind !== "integrated");
+const separateLighting = rows => (Array.isArray(rows) ? rows : []).filter(r => r && r.kind !== "integrated" && r.kind !== "dimmer");
 /* Механизмы поста «как физически встанут»: исходные id с заменой ЦЕЛЬНЫХ изделий на подобранный
    расчётом артикул. Замена — только когда изделие реально подобрано (строка не пробел и с товаром);
    пробел (замены нет) оставляет исходный артикул — он физически стоит, а недостачу называет блок

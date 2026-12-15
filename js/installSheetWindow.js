@@ -32,8 +32,43 @@ function create(deps) {
      запускает «Открыть лист», а не сам клик по кнопке «Лист монтажника» (владелец 28.10). */
   let target = "project";
   let printFn = null;
+  let currentFloors = [];
 
   function customPresets() { return O.normalizeCustomPresets(EPPrefs.get(PREFS_KEY, [])); }
+
+  function selectedFloorIds() {
+    const list = $("installSheetFloorsList");
+    if (!list || !list.querySelectorAll) return currentFloors.map(f => f.id);
+    return Array.from(list.querySelectorAll("input[data-sheet-floor-id]:checked"))
+      .map(el => el.dataset.sheetFloorId);
+  }
+
+  function syncFloorsButton() {
+    const sec = $("installSheetFloorsSection");
+    if (!sec || sec.hidden) {
+      $("installSheetWindowOpen").disabled = false;
+      return;
+    }
+    $("installSheetWindowOpen").disabled = selectedFloorIds().length === 0;
+  }
+
+  function renderFloors(floors) {
+    const sec = $("installSheetFloorsSection");
+    const list = $("installSheetFloorsList");
+    currentFloors = Array.isArray(floors) ? floors.filter(f => f && f.id) : [];
+    if (!sec || !list) return;
+    const show = target === "project" && currentFloors.length > 1;
+    sec.hidden = !show;
+    if (!show) {
+      list.innerHTML = "";
+      $("installSheetWindowOpen").disabled = false;
+      return;
+    }
+    list.innerHTML = currentFloors.map(f =>
+      `<label><input type="checkbox" data-sheet-floor-id="${esc(f.id)}" checked>${esc(f.name || f.id)}</label>`
+    ).join("");
+    syncFloorsButton();
+  }
 
   /* Галочки — из схемы (EPInstallSheetOptions.fields): порядок и подписи оттуда, второй копии нет.
      Новое поле листа появится в окне само, как в КП (renderOfferOptions строит из схемы). */
@@ -121,6 +156,7 @@ function create(deps) {
     printFn = (cfg && cfg.print) || null;
     /* Подсказка про недоступные план и свод — только в режиме одного поста. */
     const hint = $("installSheetPlanHint"); if (hint) hint.hidden = target !== "post";
+    renderFloors(cfg && cfg.floors);
     renderCustom(); sync();
     $("installSheetWindowModal").classList.add("open");
     setTimeout(() => $("installSheetWindowOpen").focus(), 0);
@@ -132,6 +168,8 @@ function create(deps) {
   $("installSheetWindowClose").onclick = close;
   $("installSheetWindowModal").onclick = e => { if (e.target === $("installSheetWindowModal")) close(); };
   $("installSheetOptionsFields").onchange = e => { if (e.target.dataset.sheetKey) toggle(e.target); };
+  const floorsListEl = $("installSheetFloorsList");
+  if (floorsListEl) floorsListEl.onchange = () => syncFloorsButton();
   $("installSheetCustomPresets").onclick = e => {
     const apply = e.target.closest("[data-sheet-apply]");
     if (apply) { applyCustom(Number(apply.dataset.sheetApply)); return; }
@@ -144,11 +182,20 @@ function create(deps) {
   /* «Открыть лист» печатает текущий выбор проекта/поста по текущим галочкам. Печать читает галочки
      сама (readOptions в docs/postBuilder), поэтому сюда их не передаём — одна точка (§7.1). */
   $("installSheetWindowOpen").onclick = () => {
+    const sec = $("installSheetFloorsSection");
+    const multi = sec && !sec.hidden;
+    const floorIds = multi ? selectedFloorIds() : undefined;
+    if (multi && (!floorIds || !floorIds.length)) return;
     const fn = printFn;
     const fragments = $("installSheetPlanLayout");
     close();
     const symbols = $("installSheetSymbols");
-    if (fn) fn(fragments.disabled ? 0 : Number(fragments.value), symbols.disabled ? "numbers" : symbols.value);
+    if (fn) {
+      const fragCount = fragments.disabled ? 0 : Number(fragments.value);
+      const symMode = symbols.disabled ? "numbers" : symbols.value;
+      if (multi) fn(fragCount, symMode, floorIds);
+      else fn(fragCount, symMode);
+    }
   };
 
   return { open, close, isOpen };

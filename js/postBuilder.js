@@ -36,7 +36,7 @@ function attach(ctx){
 const {
   $,STANDARD_GENITIVE,STANDARD_LABEL,WALL_STEP_LABEL,askWallScope,assembledPostHtml,
   backlightCatalogOptions,backlightRowSummary,bindProductPictureFallbacks,buildPostSheet,byKind,canvas,
-  compatibleMechanisms,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
+  compatibleMechanisms,controlPlaceKind,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
   frameFacingHintText,frameFacingLabels,frameFacingList,frameFacingSelectionLabels,frameOptions,frameProduct,
   frameSlotCount,frameSlotOptions,innardsEmptyText,installSheetOptions,isBareMechanism,isControlPlaceItem,keySlotKind,
   lightingFor,lightingHtml,lightingRowSummary,lightingRowsFor,mechanismModulesTotal,mechanismSpan,
@@ -1156,7 +1156,8 @@ function renderBuilderSlots(layout,remaining,lightRows,frame){
        размещение разносило одну группу по N постам — вместо N выключателей получалась проходная
        схема. Вместо поля — строка-объяснение: молча убрать ввод значило бы оставить человека
        гадать, куда он делся. */
-    const groupField=!isControlPlaceItem(item)?""
+    const placeKind=typeof controlPlaceKind==="function"?controlPlaceKind(item):(isControlPlaceItem(item)?"key":null);
+    const groupField=!placeKind?""
       : state.builder.editingPlacedId
         /* maxlength — не украшение: имя группы печатается ЦЕЛИКОМ в блоке «Группы света» КП,
            листа монтажника и панели проекта, и без ограничения одно поле выдавливало соседнюю
@@ -1164,12 +1165,13 @@ function renderBuilderSlots(layout,remaining,lightRows,frame){
            бра у кровати» — а длиннее это уже не имя группы, а примечание.
            ⚠️ РЯДОМ — НОМЕР ПРОХОДНОЙ И ВЫБОР МЕХАНИЗМА (владелец 13.09). Имя — для документов, номер —
            для связи: одинаковый номер у клавиш РАЗНЫХ постов = одна проходная. Поле «Механизм» —
-           ВАРИАНТ C: по умолчанию «как посчитано», но выбор руками главнее расчёта. Оба поля тоже
+           ВАРИАНТ C: по умолчанию «как посчитано», но выбор руками главнее расчёта (у ведущего диммера
+           селектор скрыт: сам диммер уже является силовым управляющим модулем). Оба поля тоже
            только у поста на плане (у шаблона своей проходной/механизма быть не может). Номер строго
            текстовый, как имя: <input type="number"> склеил бы «4.10» и «4.1». */
         ? `<div class="slot-keyfields"><label class="slot-group">Группа света<input type="text" data-slot-group="${index}" value="${esc(state.builder.slots[index]?.group||"")}" maxlength="${GROUP_NAME_MAX}" placeholder="например «Кухня» или «4.1»" autocomplete="off"></label>`
           +`<label class="slot-cross">№&nbsp;проходной<input type="text" data-slot-cross="${index}" value="${esc(state.builder.slots[index]?.cross||"")}" maxlength="${GROUP_NAME_MAX}" placeholder="напр. 5" autocomplete="off"></label>`
-          +`<label class="slot-mech">Механизм<select data-slot-mech="${index}">${mechOverrideOptions(state.builder.slots[index]?.mech||"")}</select></label></div>`
+          +(placeKind==="dimmer"?"":`<label class="slot-mech">Механизм<select data-slot-mech="${index}">${mechOverrideOptions(state.builder.slots[index]?.mech||"")}</select></label>`)+`</div>`
         : `<div class="slot-group-note">Группа света и проходная задаются у поста на плане: разместите пост и укажите их там. У шаблона их нет намеренно — один шаблон в трёх комнатах это три разные группы, а не одна на три места.</div>`;
     return `<div class="builder-slot${isTarget?" is-target":""}">
       <div class="slot-number" title="${esc(moduleWord(slot.span))}">${esc(slot.label)}</div>
@@ -1245,7 +1247,7 @@ function renderBuilderSlots(layout,remaining,lightRows,frame){
    «Инвертор», а не «перекрёстный переключатель»). «Проходной» в словах владельца = переключатель. */
 function mechOverrideOptions(current){
   const L=EPLightingGroups.ROLE_LABELS,R=EPLightingGroups.ROLES;
-  const choices=[["","Как посчитано"],[R.SWITCH,L[R.SWITCH]],[R.CHANGEOVER,L[R.CHANGEOVER]],[R.INVERTER,L[R.INVERTER]]];
+  const choices=[["","Как посчитано"],[R.SWITCH,L[R.SWITCH]],[R.CHANGEOVER,L[R.CHANGEOVER]],[R.INVERTER,L[R.INVERTER]],[R.BUTTON,"Звонковая кнопка"]];
   const cur=String(current||"").trim().toLowerCase();
   return choices.map(([v,label])=>`<option value="${esc(v)}"${v===cur?" selected":""}>${esc(label)}</option>`).join("");
 }
@@ -1270,6 +1272,8 @@ function lightSlotHtml(row){
   if(!row)return"";
   if(row.missing)return `<div class="slot-light is-missing">${esc(row.missingText||"механизм не подобран")}</div>`;
   const place=row.placeCount>1?` · место ${row.placeNo} из ${row.placeCount}`:"";
+  if(row.kind==="dimmer")
+    return `<div class="slot-light">Ведущий диммер (управляющий модуль)${esc(place)}</div>`;
   /* Цельное изделие: расчёт МЕНЯЕТ сам артикул поста (09001→09005), отдельной цены нет — она уже в
      механизме. Показываем «в смету пойдёт …» без цены, чтобы читатель не принял замену за вторую
      позицию. Клавиша: голый механизм ЗА ней — отдельная позиция со своей ценой (как было). */

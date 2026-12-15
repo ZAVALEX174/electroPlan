@@ -59,12 +59,13 @@ function postPricedItems(post,light){
 }
 /* Раскладка постов для КП (PLAN 1): по строке на пост — номер, наполнение словами с
    количеством, модульность, иллюстрация (картинка накладки). Порядок — по номеру. */
-function buildPostLayout(options,light){
+function buildPostLayout(options,light,postsOverride){
   /* Один расчёт групп света на всю раскладку — тот же, что уходит в смету и в блок «Группы света»
      этого КП (generateCommercialOffer передаёт его сюда). Нужен, чтобы цельное изделие и в строке
      «N × …», и в картинке поста показывалось ЗАМЕНОЙ (09001→09005), как в смете. */
   const lite=light===undefined?projectLighting():light;
-  return state.posts.slice().sort((a,b)=>(Number(a.number)||0)-(Number(b.number)||0)).map(p=>{
+  const sourcePosts=Array.isArray(postsOverride)?postsOverride:state.posts;
+  return sourcePosts.slice().sort((a,b)=>(Number(a.number)||0)-(Number(b.number)||0)).map(p=>{
     const comp=postComposition(p);
     /* Эффективные механизмы поста: исходные id с подменой цельных изделий на подобранную замену —
        ровно как в смете (EPEstimate.effectiveMechanismIds по строкам групп света поста). По ним и
@@ -157,20 +158,24 @@ function planImageForDoc(img){
   }catch(e){return src}
 }
 
-function planLabelsSpec(){
-  const img=$("planImage");
-  /* Режим «скрыта» приравниваем к «подложки нет»: раз проектировщик её убрал, в документ она
-     не идёт; «бледная» (dim) печатается как обычная подложка. */
-  const showImg=state.planLoaded&&img&&img.src&&img.naturalWidth&&img.naturalHeight&&state.planVisibility!=="hide";
-  if(!state.posts.length&&!state.rooms.length)return null;
+function planLabelsSpec(floorSpec){
+  const byFloor=floorSpec&&typeof floorSpec==="object";
+  const scopePosts=byFloor?(floorSpec.posts||[]):state.posts;
+  const scopeRooms=byFloor?(floorSpec.rooms||[]):state.rooms;
+  if(!scopePosts.length&&!scopeRooms.length)return null;
+  let linkedPosts=postsForGroupLinks();
+  if(byFloor){
+    const postIds=new Set(scopePosts.map(p=>p.id));
+    linkedPosts=linkedPosts.filter((_,idx)=>state.posts[idx]&&postIds.has(state.posts[idx].id));
+  }
   const spec={
     /* Посты с группами — та же сборка, что и для связей на холсте (второй копии правила нет).
        Геометрию (линии, порядок цепочки) считает чистый EPPlanLabels.layout. */
-    posts:postsForGroupLinks(),
+    posts:linkedPosts,
     /* Контурное помещение отдаём с полигоном и якорем-центроидом (там же, где на плане стоит
        его площадь); комнату без контура (инструмент «T») — одной точкой подписи (seedX/seedY,
        с тем же фолбэком x+55/y+18, что и в buildSpaceComponents). */
-    rooms:state.rooms.map(r=>{
+    rooms:scopeRooms.map(r=>{
       if(r.polygon&&r.polygon.length>2){
         /* В10: имя в документе центрируется прямо по точке (translate −50%), поэтому берём roomNamePoint —
            точку визуального центрирования: у прежних комнат = центроид (как было), у переставленных = полюс. */
@@ -186,23 +191,62 @@ function planLabelsSpec(){
        бирки). Старый проект без поля → undefined → layout трактует как 0 (документ как был). */
     worldAngle:state.worldAngle
   };
-  if(showImg){
-    spec.imageUrl=planImageForDoc(img);
-    spec.natW=img.naturalWidth;spec.natH=img.naturalHeight;
-    const box=state.planBox;
-    spec.canvasW=box?.width??canvas.clientWidth;spec.canvasH=box?.height??canvas.clientHeight;
-    if(box){spec.canvasX=box.x;spec.canvasY=box.y}
-    /* угол поворота подложки (Б3, ч.1): документ обязан показать чертёж повёрнутым так же, как на
-       экране, а контуры/бирки — на тех же местах (§7.1). Поворот считает тот же EPPlanRotate, что и
-       холст, — вторую копию правила не заводим. */
-    spec.planRotation=state.planRotation;
+  if(byFloor&&floorSpec.floor&&floorSpec.floor.name)spec.floorName=floorSpec.floor.name;
+  const isFirstFloor=!byFloor||floorSpec.index===0;
+  if(isFirstFloor){
+    const img=$("planImage");
+    /* Режим «скрыта» приравниваем к «подложки нет»: раз проектировщик её убрал, в документ она
+       не идёт; «бледная» (dim) печатается как обычная подложка. */
+    const showImg=state.planLoaded&&img&&img.src&&img.naturalWidth&&img.naturalHeight&&state.planVisibility!=="hide";
+    if(showImg){
+      spec.imageUrl=planImageForDoc(img);
+      spec.natW=img.naturalWidth;spec.natH=img.naturalHeight;
+      const box=state.planBox;
+      spec.canvasW=box?.width??canvas.clientWidth;spec.canvasH=box?.height??canvas.clientHeight;
+      if(box){spec.canvasX=box.x;spec.canvasY=box.y}
+      /* угол поворота подложки (Б3, ч.1): документ обязан показать чертёж повёрнутым так же, как на
+         экране, а контуры/бирки — на тех же местах (§7.1). Поворот считает тот же EPPlanRotate, что и
+         холст, — вторую копию правила не заводим. */
+      spec.planRotation=state.planRotation;
+    }
+  }else{
+    const fl=floorSpec.floor||{};
+    const box=fl.planBox||fl.box;
+    const layers=$("floorImages");
+    const liveImg=layers&&layers.children&&layers.children[floorSpec.index]
+      ?layers.children[floorSpec.index].querySelector("img"):null;
+    const showFloorImg=fl.visibility!=="hide"&&(fl.plan||(liveImg&&liveImg.src));
+    if(showFloorImg&&box){
+      if(liveImg&&liveImg.naturalWidth&&liveImg.naturalHeight){
+        spec.imageUrl=planImageForDoc(liveImg);
+        spec.natW=liveImg.naturalWidth;spec.natH=liveImg.naturalHeight;
+      }else if(fl.plan){
+        spec.imageUrl=fl.plan;
+        spec.natW=box.width;spec.natH=box.height;
+      }
+      spec.canvasW=box.width;spec.canvasH=box.height;
+      spec.canvasX=box.x;spec.canvasY=box.y;
+      spec.planRotation=fl.rotation||0;
+    }
   }
   return spec;
 }
 /* Готовая секция плана для документа — пустая строка, если рисовать нечего. Режим «подложка
    скрыта» убирает из документа только фон-подложку (см. planLabelsSpec), но не сам блок:
    контуры помещений и бирки постов нужны для сверки в любом случае. */
-function planBlockHtml(opts){
+function planBlockHtml(opts,scope){
+  const multiFloor=Array.isArray(state.floors)&&state.floors.length>1&&typeof EPFloorDocs!=="undefined";
+  if(multiFloor){
+    const floors=(scope&&Array.isArray(scope.floors)?scope.floors:state.floors);
+    return floors.map(f=>{
+      const idx=state.floors.findIndex(fl=>fl.id===f.id);
+      const flScope=EPFloorDocs.filterScope(state,[f.id]);
+      const spec=planLabelsSpec({floor:f,index:idx,posts:flScope.posts,rooms:flScope.rooms});
+      if(!spec)return "";
+      const title=`${f.name} — Расположение постов на плане`;
+      return EPPlanLabels.buildHtml(Object.assign(spec,opts||{},{title}),{esc});
+    }).join("");
+  }
   const spec=planLabelsSpec();
   if(!spec)return "";
   return EPPlanLabels.buildHtml(Object.assign(spec,opts||{}),{esc});
@@ -221,7 +265,7 @@ function planBlockHtml(opts){
    Товар, которого нет в каталоге, передаём с ПУСТЫМ артикулом и честным именем (формулировка
    та же, что в таблице модулей листа монтажника и в смете estimate.js): молча выбросить
    позицию нельзя — поставщик должен видеть пробел, а не недосчитаться коробки на объекте. */
-function supplierSpecData(light){
+function supplierSpecData(light,postsOverride,devicesOverride){
   /* Товар каталога → позиция свода: только артикул, имя, единица и ВИД ИЗДЕЛИЯ. Цены в
      документе для поставщика нет — её ему отдаёт не проектировщик.
      kind обязателен: по нему свод раскладывает строки по группам («Накладки», «Механизмы
@@ -232,8 +276,10 @@ function supplierSpecData(light){
      не наш: его отдаёт EPSupplierSpec.kindFromCatalog, чтобы список групп жил в одном
      месте с их порядком и подписями. */
   const item=p=>p?{code:p.code,name:p.name,unit:p.unit,kind:EPSupplierSpec.kindFromCatalog(p.kind)}:null;
+  const sourcePosts=Array.isArray(postsOverride)?postsOverride:state.posts;
+  const sourceDevices=Array.isArray(devicesOverride)?devicesOverride:state.devices;
   return {
-    posts:state.posts.map(p=>{
+    posts:sourcePosts.map(p=>{
       const comp=postComposition(p);
       const frameInfo=comp.frameAvailability;
       /* Механизмы групп света — такие же позиции заказа, как клавиши: за каждой клавишей
@@ -297,7 +343,7 @@ function supplierSpecData(light){
        стоит стороннее реле Finder — подставлять сюда выдуманный код нельзя. Количество есть,
        артикула нет: поставщик увидит строку в «Позициях без артикула» и уточнит. Разбивка по
        группам печатается в блоке «Группы света», здесь она поставщику не нужна. */
-    extras:state.devices.map(d=>item(product(d.productId))||{code:"",name:`Товар не найден (арт. ${d.productId})`})
+    extras:sourceDevices.map(d=>item(product(d.productId))||{code:"",name:`Товар не найден (арт. ${d.productId})`})
       .concat((light&&light.plan.relayTotal>0)
         ?[{code:"",name:"Импульсное реле — артикул не определён",count:light.plan.relayTotal,kind:"other"}]:[])
   };
@@ -309,8 +355,9 @@ function supplierSpecData(light){
    «В упаковке» (как лист Excel «По артикулам»). Карту упаковок строим ЕДИНЫМ правилом
    EPPackTopUp.buildPackMap (ту же, что в Excel, §7.1), и только когда она нужна — иначе EPPackTopUp
    не трогаем. Лист монтажника зовёт без packMultiple → свод «по факту» при любой галке. */
-function supplierSpecHtml(opts,light,options,packMultiple){
-  return EPSupplierSpec.buildHtml(Object.assign(supplierSpecData(light),opts||{}),{esc,
+function supplierSpecHtml(opts,light,options,packMultiple,scope){
+  const spec=scope?supplierSpecData(light,scope.posts,scope.devices):supplierSpecData(light);
+  return EPSupplierSpec.buildHtml(Object.assign(spec,opts||{}),{esc,
     showArticles:options?.articles!==false,
     itemText:(name,code)=>options?.articles===false?EPOfferOptions.itemText(name,false,code):name,
     packMultiple:!!packMultiple,
@@ -389,7 +436,7 @@ function buildExplodedSpec(comp,box,layout,frameSpec,lightRows,moduleLabelOf){
     /* Голый механизм ЗА КЛАВИШЕЙ — отдельной деталью схемы. ⚠️ ТОЛЬКО У КЛАВИШИ (row.kind!=="integrated"):
        у цельного изделия механизм внутри, а его артикул уже стоит В САМОМ модуле (effItemOf выше), и
        вторая деталь «· механизм» с тем же 09005 задвоила бы позицию. */
-    if(row&&!row.missing&&row.product&&row.kind!=="integrated"){
+    if(row&&!row.missing&&row.product&&row.kind!=="integrated"&&row.kind!=="dimmer"){
       const mechPhoto=photoOf(row.product);
       parts.push({
         role:"Модуль",pos:`${label} · механизм`,
@@ -511,6 +558,7 @@ function buildPostSheet(post,light,options,showSymbols){
      остаётся — это не артикул. При включённых артикулах строка та же, что была (байт-в-байт). */
   const lightNote=row=>!row?""
     :row.missing?`группа «${row.groupLabel||"—"}»: ${row.missingText}`
+    :row.kind==="dimmer"?`группа «${row.groupLabel}» · место ${row.placeNo} из ${row.placeCount} · ведущий диммер`
     :row.kind==="integrated"?`группа «${row.groupLabel}» · место ${row.placeNo} из ${row.placeCount}`
     :`группа «${row.groupLabel}» · место ${row.placeNo} из ${row.placeCount} · ${row.roleLabel}${articles?` ${row.code}`:""}`;
   /* index — позиция места в post.mechanismIds, а НЕ порядок в таблице: у нумерации по
@@ -655,25 +703,70 @@ function postsByRooms(posts,rooms){
    (порядок помещений — как в state.rooms, «Без помещения» в конце; внутри — по номеру).
    Порядок постов задаёт postsByRooms (то же правило, что у экспликации); здесь — flatten,
    группировку в <h2> делает сам EPInstallSheet по имени комнаты. */
-function installSheetForProject(planFragments,symbolMode){
-  if(!state.posts.length){toast("В проекте нет постов");return}
-  const ordered=postsByRooms(state.posts,state.rooms).flatMap(g=>g.posts);
+function installSheetForProject(planFragments,symbolMode,floorIds){
+  const multiFloor=Array.isArray(state.floors)&&state.floors.length>1&&typeof EPFloorDocs!=="undefined";
+  const scope=multiFloor
+    ?EPFloorDocs.filterScope(state,Array.isArray(floorIds)?floorIds:null)
+    :{floors:state.floors||[],posts:state.posts,rooms:state.rooms,devices:state.devices,allSelected:true};
+  if(!scope.posts.length){toast(multiFloor?"На выбранных этажах нет постов":"В проекте нет постов");return}
+  /* Расчёт групп света всегда по ВСЕМУ проекту, чтобы межэтажные проходные сохраняли роли.
+     Для блока «Группы света» и свода реле фильтруем готовый расчёт по выбранным этажам. */
   const light=projectLighting();
+  const docLight=(multiFloor&&!scope.allSelected)
+    ?EPFloorDocs.filterLighting(light,scope.posts,scope.rooms)
+    :light;
   /* Галочки листа (К11-3в): берём их ИЗ ОКНА ВЫБОРА через общий accessor installSheetOptions() —
      свойство проекта, нет поля → migrate (лист как сегодня). Считаем ЗДЕСЬ, чтобы теми же галочками
      погасить деньги в блоке «Группы света»: галочка «Цены» (options.prices) идёт в lightingHtml, а не
      печатается всегда (прежде блок печатал суммы при любых настройках — дефект, docs/К11-разведка.md). */
   const options=installSheetOptions();
   const showSymbols=options.plan && (symbolMode==="plan" || symbolMode==="table");
-  const cards=ordered.map(p=>buildPostSheet(p,light,options,showSymbols));
+  let cards;
+  if(multiFloor){
+    cards=[];
+    scope.floors.forEach(f=>{
+      const flScope=EPFloorDocs.filterScope(state,[f.id]);
+      const ordered=postsByRooms(flScope.posts,flScope.rooms).flatMap(g=>g.posts);
+      ordered.forEach(p=>{
+        const card=buildPostSheet(p,light,options,showSymbols);
+        card.floorName=f.name;
+        cards.push(card);
+      });
+    });
+  }else{
+    const ordered=postsByRooms(state.posts,state.rooms).flatMap(g=>g.posts);
+    cards=ordered.map(p=>buildPostSheet(p,light,options,showSymbols));
+  }
   const symbols=showSymbols ? EPInstallSymbolLayout.create(cards,symbolMode,esc) : null;
-  const plan=options.plan ? EPInstallPlan.buildHtml(planLabelsSpec(),planFragments,EPPlanLabels,
-    {esc,drawSymbols:symbols?.draw}) : "";
-  openInstallSheet({posts:cards,subtitle:"Помодульная раскладка постов по проекту",
+  let plan="";
+  if(options.plan){
+    if(multiFloor){
+      plan=scope.floors.map(f=>{
+        const idx=state.floors.findIndex(fl=>fl.id===f.id);
+        const flScope=EPFloorDocs.filterScope(state,[f.id]);
+        const spec=planLabelsSpec({floor:f,index:idx,posts:flScope.posts,rooms:flScope.rooms});
+        return spec?EPInstallPlan.buildHtml(spec,planFragments,EPPlanLabels,{esc,drawSymbols:symbols?.draw}):"";
+      }).join("");
+    }else{
+      plan=EPInstallPlan.buildHtml(planLabelsSpec(),planFragments,EPPlanLabels,{esc,drawSymbols:symbols?.draw});
+    }
+  }
+  const interFloorLinksHtml=multiFloor
+    ?EPFloorDocs.interFloorLinksHtml(
+      EPFloorDocs.interFloorLinks(state.posts,state.rooms,state.floors,po=>lightingRowsFor(po,light),{
+        selectedFloorIds:scope.floors.map(f=>f.id)
+      }),
+      {esc,showArticles:options.articles!==false}
+    ):"";
+  const subtitle=multiFloor&&!scope.allSelected
+    ?`Помодульная раскладка постов (${scope.floors.map(f=>f.name).join(", ")})`
+    :"Помодульная раскладка постов по проекту";
+  openInstallSheet({posts:cards,subtitle,
     options,
+    interFloorLinksHtml,
     /* Свод по группам света — после карточек постов: какие механизмы подставил расчёт,
        сколько нужно импульсных реле и что осталось незаполненным. Суммы — по галочке «Цены». */
-    lightingHtml:lightingHtml(light,"Группы света",options),
+    lightingHtml:lightingHtml(docLight,"Группы света",options),
     /* План с бирками — только в листе НА ВЕСЬ ПРОЕКТ: в листе одного поста из конструктора
        (installSheetForBuilder) чертёж со всеми чужими номерами только мешает. Поля листа
        монтажника 14 мм (см. @page в installSheet.js). */
@@ -683,7 +776,7 @@ function installSheetForProject(planFragments,symbolMode){
        options (К11-3б, п.4): при выключенных артикулах свод прячет столбец «Артикул» и чистит коды из
        имён — тем же showArticles/itemText, что в КП (packMultiple листу не передаём — свод «по факту»). */
     supplierSpecHtml:supplierSpecHtml({
-      note:"Все одинаковые позиции проекта сведены по артикулам — этот лист отправляется поставщику."},light,options)});
+      note:"Все одинаковые позиции проекта сведены по артикулам — этот лист отправляется поставщику."},docLight,options,false,multiFloor?scope:null)});
 }
 
 /* Экспликация по комнатам (Б7): по каждой комнате таблица её строк — постов И одиночных изделий
@@ -777,19 +870,56 @@ function roomSheetForProject(){
 /* Оркестратор КП: считаем ту же смету, что и панель справа (единый buildEstimate —
    PLAN 2.4), открываем окно печати, а саму вёрстку документа собирает EPOfferPdf.
    Сверху добавляем реквизиты (docHeader) и раскладку постов (buildPostLayout). */
-function generateCommercialOffer(){
+function generateCommercialOffer(opts){
   const options=EPOfferOptions.normalize(EP_DATA.settings.offerOptions);
-  /* ОДИН расчёт групп света на весь документ: он же уходит в смету (цены механизмов), он же в
-     блок «Группы света» и он же в свод поставщика — двум проходам разойтись негде. */
+  const floorIds=opts&&Array.isArray(opts.floorIds)?opts.floorIds:null;
+  const hasState=typeof state!=="undefined"&&state;
+  const floors=hasState&&Array.isArray(state.floors)?state.floors:[];
+  const multiFloor=floors.length>1&&typeof EPFloorDocs!=="undefined";
+  const scope=multiFloor
+    ?EPFloorDocs.filterScope(state,floorIds)
+    :{floors,posts:hasState?state.posts:[],rooms:hasState?state.rooms:[],devices:hasState?state.devices:[],allSelected:true};
+  /* ОДИН расчёт групп света на весь документ по ВСЕМУ проекту: межэтажные проходные
+     обязаны сохранять роли переключателя/инвертора даже при выборе части этажей.
+     Для блока «Группы света» и свода реле фильтруем готовый расчёт по выбранным этажам. */
   const light=projectLighting();
-  const est=buildEstimate(light);
+  const docLight=(multiFloor&&!scope.allSelected)
+    ?EPFloorDocs.filterLighting(light,scope.posts,scope.rooms)
+    :light;
+  const est=(!multiFloor||scope.allSelected)
+    ?buildEstimate(light)
+    :EPEstimate.build({
+      devices:scope.devices,posts:scope.posts,
+      product,frameProduct,postCost,postComposition,
+      lightingOf:po=>lightingRowsFor(po,light),
+      settings:EP_DATA.settings,
+      packMultiple:!!EP_DATA.settings.packMultiple,
+      packs:EPPackTopUp.buildPackMap(state.products)
+    });
   /* Страж ПУСТОГО проекта (А, решение владельца 12.10): на проекте без единого поста/изделия КП НЕ
      открывается и номер НЕ занимается. Критерий — ОДИН с выгрузкой Excel (EPEstimate.isEmptyProject);
      КП свод не собирает (его стенды эту сборку не вырезают), а est.groups пусты ровно тогда же, когда
      пуст и свод. Прежний страж ниже (EPOfferPdf.hasContent) оставлен для СВОЕГО случая — непустой
      проект, в котором выключены все разделы и цены. */
   if(EPEstimate.isEmptyProject(est)){
-    toast("В проекте пока нет ни одного поста — в предложении нечего печатать");return;
+    toast(multiFloor&&!scope.allSelected
+      ?"На выбранных этажах пока нет ни одного поста — в предложении нечего печатать"
+      :"В проекте пока нет ни одного поста — в предложении нечего печатать");
+    return;
+  }
+  let floorSummaryHtml="";
+  let floorScopeLabel="";
+  if(multiFloor){
+    const floorRows=EPFloorDocs.floorSummaryRows(scope.floors,scope.posts,scope.devices,scope.rooms,{
+      allFloors:state.floors,
+      product,frameProduct,postCost,postComposition,
+      lightingOf:po=>lightingRowsFor(po,light),
+      settings:EP_DATA.settings,
+      rate:displayRate(),
+      currency:displayCurrency()
+    });
+    floorSummaryHtml=EPFloorDocs.floorSummaryHtml(floorRows,{esc,moneyShown,prices:options.prices});
+    if(!scope.allSelected)floorScopeLabel=scope.floors.map(f=>f.name).join(", ");
   }
   /* Зависимости документа собираем ОДИН раз: тем же набором проверяем «будет ли что печатать»
      и печатаем. Секции — готовыми строками (planBlockHtml/lightingHtml/supplierSpecHtml),
@@ -801,16 +931,18 @@ function generateCommercialOffer(){
        монтажника не передаём: он не коммерческий документ. Тарифный гейт (кто это видит) подключится
        потом здесь — какие картинки вообще передать; сама механика печати про тарифы не знает. */
     signature:companySignature(),stamp:companyStamp(),
-    postLayout:buildPostLayout(options,light),
+    postLayout:buildPostLayout(options,light,multiFloor?scope.posts:undefined),
     /* план с бирками — отдельной страницей перед раскладкой постов: клиент сверяет номер в
        таблице с местом на чертеже. Поля КП 16 мм (см. @page в offerPdf.js). */
-    planBlockHtml:options.sections.plan?planBlockHtml({maxWidthMm:178,maxHeightMm:222}):"",
+    planBlockHtml:options.sections.plan?planBlockHtml({maxWidthMm:178,maxHeightMm:222},multiFloor?scope:null):"",
     /* Пояснение к составу позиций выше: откуда в посте на три клавиши переключатель и
        инвертор вместо трёх выключателей, сколько нужно реле и чего не хватает. */
-    lightingHtml:options.sections.lighting?lightingHtml(light,"Группы света",options):"",
+    lightingHtml:options.sections.lighting?lightingHtml(docLight,"Группы света",options):"",
     /* Свод по артикулам — приложением В КОНЦЕ КП, после денежных итогов: клиент читает КП
        ради цены, а этот лист отрывается и уходит поставщику (в нём цен нет). */
-    supplierSpecHtml:options.sections.supplier?supplierSpecHtml({},light,options,!!EP_DATA.settings.packMultiple):""};
+    supplierSpecHtml:options.sections.supplier?supplierSpecHtml({},docLight,options,!!EP_DATA.settings.packMultiple,multiFloor?scope:null):""};
+  if(floorSummaryHtml)deps.floorSummaryHtml=floorSummaryHtml;
+  if(floorScopeLabel)deps.floorScopeLabel=floorScopeLabel;
   /* Страж пустого КП спрашивает у сборщика «будет ли что напечатать» (EPOfferPdf.hasContent),
      а НЕ «включён ли раздел»: включённая раскладка без столбцов или план без чертежа раньше
      открывали окно печати с одним титулом и без единой таблицы. */
@@ -838,6 +970,7 @@ function generateCommercialOffer(){
   if(!win){toast("Разрешите всплывающие окна для формирования PDF");return}
   win.document.write(EPOfferPdf.buildHtml(est,deps));
   win.document.close();
+  if(typeof ctx!=="undefined"&&ctx&&typeof ctx.onOfferGenerated==="function")ctx.onOfferGenerated();
 }
 
 /* Выгрузка спецификации в Excel (A6, решение владельца 24.08 §1.2). Собираем ТЕ ЖЕ данные, что и КП:
@@ -880,14 +1013,47 @@ function exportSpecExcel(){
   setTimeout(()=>URL.revokeObjectURL(url),0);
 }
 
+function openOfferFloorsModal(){
+  const modal=$("offerFloorsModal"),list=$("offerFloorsList"),submit=$("offerFloorsSubmit");
+  if(!modal||!list||!submit){generateCommercialOffer();return}
+  const floors=(state.floors||[]).filter(f=>f&&f.id);
+  list.innerHTML=floors.map(f=>
+    `<label><input type="checkbox" data-offer-floor-id="${esc(f.id)}" checked>${esc(f.name||f.id)}</label>`
+  ).join("");
+  const picked=()=>Array.from(list.querySelectorAll("input[data-offer-floor-id]:checked")).map(el=>el.dataset.offerFloorId);
+  const syncBtn=()=>{submit.disabled=picked().length===0;};
+  const onKey=e=>{if(e.key==="Escape"){e.stopPropagation();close();}};
+  const close=()=>{modal.classList.remove("open");document.removeEventListener("keydown",onKey,true);};
+  list.onchange=syncBtn;
+  syncBtn();
+  if($("offerFloorsClose"))$("offerFloorsClose").onclick=close;
+  if($("offerFloorsCancel"))$("offerFloorsCancel").onclick=close;
+  modal.onclick=e=>{if(e.target===modal)close();};
+  submit.onclick=()=>{
+    const floorIds=picked();
+    if(!floorIds.length)return;
+    close();
+    generateCommercialOffer({floorIds});
+  };
+  document.addEventListener("keydown",onKey,true);
+  modal.classList.add("open");
+  setTimeout(()=>submit.focus(),0);
+}
+
 /* Провязка кнопок документов на проект — здесь же, где postBuilder провязывает своё окно: кнопка
    «Лист монтажника на проект» и «Сформировать КП». Кнопку «Лист монтажника» в самом конструкторе поста
    вешает EPPostBuilder.attach (у него свой installSheetForBuilder, зовущий наши buildPostSheet/openInstallSheet). */
 /* «Лист монтажника» в шапке (К11-3в): кнопка ОТКРЫВАЕТ окно выбора галочек, печатает — «Открыть лист» в
    окне (installSheetForProject передаётся печатью проекта). То же окно открывает кнопка в окне поста. */
-$("installSheetBtn").onclick=()=>openInstallSheetWindow({target:"project",print:installSheetForProject});
+$("installSheetBtn").onclick=()=>openInstallSheetWindow({target:"project",floors:state.floors,print:installSheetForProject});
 $("roomSheetBtn").onclick=roomSheetForProject;   /* Б7: экспликация по комнатам */
-$("pdfBtn").onclick=generateCommercialOffer;
+$("pdfBtn").onclick=()=>{
+  if(Array.isArray(state.floors)&&state.floors.length>1&&$("offerFloorsModal")){
+    openOfferFloorsModal();
+  }else{
+    generateCommercialOffer();
+  }
+};
 $("xlsxBtn").onclick=exportSpecExcel;
 
 return {buildPostSheet,openInstallSheet};

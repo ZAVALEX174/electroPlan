@@ -894,10 +894,29 @@
           </select>
         </label>
       </div>
+      <div id="installSheetFloorsSection" hidden>
+        <div class="doc-req-head">Этажи</div>
+        <div id="installSheetFloorsList"></div>
+      </div>
       <small class="hint-line" id="installSheetPlanHint" hidden>«План с номерами» и «Сводная спецификация» — только в листе на весь проект; для листа одного поста из окна они недоступны.</small>
     </div>
     <div class="modal-footer">
       <button class="btn primary" id="installSheetWindowOpen" type="button">Открыть лист</button>
+    </div>
+  </div>
+</div>
+
+<!-- Выбор этажей для КП (2.6): открывается при нажатии «КП в PDF», если в проекте > 1 этажа. -->
+<div class="modal-backdrop" id="offerFloorsModal" role="dialog" aria-modal="true" aria-labelledby="offerFloorsTitle">
+  <div class="modal scale-modal">
+    <div class="modal-header">
+      <div><span class="eyebrow">Коммерческое предложение</span><h2 id="offerFloorsTitle">Выберите этажи для КП</h2></div>
+      <button class="modal-close" id="offerFloorsClose" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <div class="offer-options" id="offerFloorsList"></div>
+    <div class="modal-footer">
+      <button class="btn ghost" id="offerFloorsCancel" type="button">Отмена</button>
+      <button class="btn primary" id="offerFloorsSubmit" type="button">Сформировать КП</button>
     </div>
   </div>
 </div>
@@ -945,11 +964,11 @@
 <!-- Чистый модуль (ни DOM, ни state): подбор механизма по группе света и схеме электрики.
      Считается по ВСЕМУ проекту, результат отдаётся в состав поста, поэтому грузится до postfit/posts. -->
 <script src="js/lightingRolePlacement.js?v=20261207.2"></script>
-<script src="js/lightingGroups.js?v=20261207.2"></script>
+<script src="js/lightingGroups.js?v=20261215.4"></script>
 <!-- Связка модуля групп света с проектом: сборка мест управления из постов, строгий подбор
      механизма по роли и серии, печатный блок для документов. Грузится ПОСЛЕ lightingGroups
      (использует его тексты пробелов) и до estimate/installSheet, которые его результат печатают. -->
-<script src="js/lightingPlan.js?v=20261102.1"></script>
+<script src="js/lightingPlan.js?v=20261215.5"></script>
 <!-- Чистый модуль (ни DOM, ни state): раскрой расчёта групп света ПО КОМНАТАМ и слияние обратно
      в один план. Грузится ПОСЛЕ lightingGroups/lightingPlan (использует их plan и форму мест) и
      до app.js, который через него считает projectLighting. -->
@@ -984,9 +1003,9 @@
 <!-- Окно выбора состава листа монтажника (К11-3в): модалка #installSheetWindowModal — галочки, готовые
      наборы и свои слоты. Своя у листа, не общая с КП. Грузится ДО app.js, который поднимает её
      EPInstallSheetWindow.create(...) и даёт открывалку кнопкам «Лист монтажника» (шапка и окно поста). -->
-<script src="js/installSheetWindow.js?v=20261213.1"></script>
+<script src="js/installSheetWindow.js?v=20261215.2"></script>
 <script src="js/docRequisites.js?v=20261106.1"></script>
-<script src="js/estimate.js?v=20261107.1"></script>
+<script src="js/estimate.js?v=20261215.4"></script>
 <!-- Блок денежных итогов + оговорка о неполноте — ОДНА вёрстка на КП и экспликацию (§7.1, владелец 05.11
      «экспликация считает как в КП»). Чистый модуль над EPEstimate; грузится ДО offerPdf/roomSheet/docs. -->
 <script src="js/docTotals.js?v=20261105.2"></script>
@@ -999,8 +1018,9 @@
 <!-- Конвертация HEIC/HEIF (айфон, мессенджеры) в JPEG — ОДНО место на план и бланк КП (§7.1).
      Декодер vendor/heic-to подключается лениво, только когда реально пришёл HEIC. -->
 <script src="js/heicImport.js?v=20261025.1"></script>
-<script src="js/offerPdf.js?v=20261130.1"></script>
-<script src="js/installSheet.js?v=20261028.3"></script>
+<script src="js/floorDocs.js?v=20261215.5"></script>
+<script src="js/offerPdf.js?v=20261215.2"></script>
+<script src="js/installSheet.js?v=20261215.2"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
 <script src="js/supplierSpec.js?v=20261024.2"></script>
 <script src="js/packRound.js?v=20261022.1"></script>
@@ -1019,7 +1039,7 @@
 <script src="js/installSymbols.js?v=20261213.1"></script>
 <script src="js/installSymbolLayout.js?v=20261213.1"></script>
 <script src="js/planLabels.js?v=20261213.1"></script>
-<script src="js/installPlan.js?v=20261206.1"></script>
+<script src="js/installPlan.js?v=20261215.2"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
@@ -1067,7 +1087,7 @@
      «висящего» промиса и провязка кнопок. Вынесена из app.js (И1). Грузится ДО app.js, который
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
-<script src="js/postBuilder.js?v=20261213.1"></script>
+<script src="js/postBuilder.js?v=20261215.4"></script>
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
 <script src="js/roomLineSync.js?v=20261214.1"></script>
 <script src="js/floorScope.js?v=20261214.1"></script>
@@ -1075,7 +1095,7 @@
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
-<script src="js/docs.js?v=20261213.1"></script>
+<script src="js/docs.js?v=20261215.4"></script>
 <!-- Ввод на холсте (клики, перенос объектов, панорама, зум колесом): trackDrag, makeDraggable,
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
@@ -1127,7 +1147,7 @@
      «Исходного плана», горячие клавиши инструментов V/W/L/R/E. До app.js, который зовёт EPLeftPanel.attach(ctx). -->
 <script src="js/leftPanel.js?v=20261030.2"></script>
 <script src="js/workspacePanels.js?v=20261206.3"></script>
-<script src="js/lightingGroupEdits.js?v=20261207.1"></script>
+<script src="js/lightingGroupEdits.js?v=20261215.5"></script>
 <script src="js/floorLighting.js?v=20261214.1"></script>
 <script src="js/lightingGroupsEditor.js?v=20261214.1"></script>
 <script src="js/floorGeometry.js?v=20261214.1"></script>
@@ -1136,6 +1156,6 @@
 <script src="js/floorActions.js?v=20261213.4"></script>
 <script src="js/floorFrame.js?v=20261214.1"></script>
 <script src="js/floors.js?v=20261214.2"></script>
-<script src="js/app.js?v=20261214.3"></script>
+<script src="js/app.js?v=20261215.5"></script>
 </body>
 </html>

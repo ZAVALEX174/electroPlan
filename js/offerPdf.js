@@ -270,8 +270,11 @@ function compose(est, deps) {
   /* Строка «Разработчик» — под своей галочкой (решение владельца п.1): developerShow===false прячет
      ТОЛЬКО эту строку шапки. Подпись (signatureBlockHtml) и лист монтажника берут developer отдельно
      и галочкой не управляются. «Клиента» в проектных строках больше нет — его заменяет блок «Заказчик». */
+  const floorScopeLabel = deps.floorScopeLabel && String(deps.floorScopeLabel).trim()
+    ? String(deps.floorScopeLabel).trim() : "";
   const projectRows = [
     ["Проект", h.project], ["Адрес объекта", h.address],
+    ...(floorScopeLabel ? [["Этажи", floorScopeLabel]] : []),
     ...(h.developerShow !== false ? [["Разработчик", h.developer]] : []),
     ["Дата", h.date || new Date().toLocaleDateString("ru-RU")], ["Номер КП", h.number]
   ].filter(([, v]) => v != null && String(v).trim() !== "").map(([k, v]) => kv(k, v)).join("<br>");
@@ -390,6 +393,7 @@ function compose(est, deps) {
 
   /* Секции-строки, приходящие оркестратором готовыми, — ОТДЕЛЬНЫМИ const: их же читает страж
      пустого КП (hasContent), поэтому «раздел включён, но печатать нечего» не размазано по шаблону. */
+  const floorSummarySection = options.prices && deps.floorSummaryHtml ? deps.floorSummaryHtml : "";
   const planSection = options.sections.plan ? deps.planBlockHtml || "" : "";
   const lightingSection = options.sections.lighting ? deps.lightingHtml || "" : "";
   const supplierSection = options.sections.supplier ? deps.supplierSpecHtml || "" : "";
@@ -424,7 +428,7 @@ function compose(est, deps) {
   ${frameWarnings}
   ${specSection}
   ${lightingSection}
-  ${topUpSection}
+  ${topUpSection}${floorSummarySection ? "\n  " + floorSummarySection : ""}
   ${docTotalsApi().footerHtml(est, { moneyShown, esc, rate, currency, prices: options.prices, EPEstimate: estimate })}
   ${options.prices && displayCurrency() === "RUB" ? rateFooter() : ""}
   ${options.prices ? `<div class="footer">Цены являются ориентировочными и могут быть уточнены после согласования бренда, серии оборудования и условий монтажа.</div>` : ""}

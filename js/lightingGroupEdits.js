@@ -14,7 +14,7 @@ function rows(posts, rooms, { keySlotKind, moduleLayout, roleLabel }) {
       const { item, label } = layout[index];
       return [{
         index, slotId: slot.id, label, name: item.name, code: item.code,
-        group: slot.group, cross: slot.cross, mechanism: roleLabel(slot.mech)
+        group: slot.group, cross: slot.cross, mechanism: roleLabel(slot.mech, item)
       }];
     });
     return keys.length ? [{

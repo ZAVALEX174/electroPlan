@@ -682,10 +682,10 @@ function roleFor(scheme, index, count) {
 }
 
 /* ★ ВАРИАНТ C (владелец): у клавиши есть ВЫБОР механизма, и выбранное РУКАМИ главнее расчёта — та
-   же модель, что «пост главнее» у подсветки. roleOverride хранит выбор человека; принимаем только
-   выключатель/переключатель/инвертор. Кнопку переопределить нельзя (это схема реле, а не механизм
-   проходной). «Как посчитано», пусто и любой мусор → null: считает программа. */
-const OVERRIDE_ROLES = { [ROLES.SWITCH]: ROLES.SWITCH, [ROLES.CHANGEOVER]: ROLES.CHANGEOVER, [ROLES.INVERTER]: ROLES.INVERTER };
+   же модель, что «пост главнее» у подсветки. roleOverride хранит выбор человека; принимаем
+   выключатель/переключатель/инвертор/звонковую кнопку. «Как посчитано», пусто и любой мусор → null:
+   считает программа. */
+const OVERRIDE_ROLES = { [ROLES.SWITCH]: ROLES.SWITCH, [ROLES.CHANGEOVER]: ROLES.CHANGEOVER, [ROLES.INVERTER]: ROLES.INVERTER, [ROLES.BUTTON]: ROLES.BUTTON };
 function roleOverrideOf(place) {
   const v = place && place.roleOverride;
   if (typeof v !== "string") return null;
@@ -857,10 +857,20 @@ function plan(input, deps) {
   const orderInGroup = new Map();   /* индекс места во входном списке → номер места управления в группе */
   registry.groups.forEach(group => group.places.forEach((placeIndex, i) => orderInGroup.set(placeIndex, group.placeOrdinals[i])));
 
+  /* Группы с ведущим диммером: сам диммер является силовым управляющим модулем, а все остальные
+     места его группы (если не переопределены руками) автоматически получают звонковую кнопку
+     вместо классических переключателей/инверторов и НЕ требуют импульсного реле. */
+  const dimmerGroups = new Set();
+  registry.groups.forEach(group => {
+    if (group.places.some(i => list[i] && list[i].controlKind === "dimmer")) dimmerGroups.add(group.key);
+  });
+
   // Пробный подбор проверяет только совместимость: диагностику печатаем
   // при фактической подстановке роли, чтобы не показать пробелы отвергнутых вариантов.
+  // Группы с ведущим диммером исключаем: их вспомогательные места всегда получают звонковую кнопку.
+  const classicGroups = registry.groups.filter(g => !dimmerGroups.has(g.key));
   const placedRoles = schemeId === "classic" && typeof d.probeMechanism === "function"
-    ? rolePlacement.assign(registry.groups, {
+    ? rolePlacement.assign(classicGroups, {
       roles: ROLES, classicRole,
       describe: index => {
         const place = list[index] || {};
@@ -933,10 +943,26 @@ function plan(input, deps) {
        ДО ручного переопределения и переопределением не гасится: сначала человек чинит номер. */
     if (group.cross && registry.crossDuplicates.has(index)) { out.missingReason = GAPS.CROSS_DUP_IN_POST; return out; }
 
+    /* Ведущий диммер сам является силовым управляющим модулем: отдельный механизм за ним НЕ
+       подбираем, одиночный диммер валиден сам по себе (CROSS_LONELY не ставим), пробела нет. */
+    if (place.controlKind === "dimmer") {
+      out.kind = "dimmer";
+      out.controlKind = "dimmer";
+      out.role = null;
+      out.roleLabel = "Диммер";
+      out.product = null;
+      out.code = null;
+      out.missing = false;
+      out.missingReason = null;
+      return out;
+    }
+
+    const hasDimmer = dimmerGroups.has(group.key);
+
     /* ★ ВАРИАНТ C: механизм, выбранный РУКАМИ, главнее расчёта (та же модель, что «пост главнее»
        у подсветки). Действует ТОЛЬКО в классической схеме; «как посчитано»/пусто → считает программа.
-       В «Реле» и «Звонковых кнопках» механизм места всегда КНОПКА — переопределять нечего (кнопку
-       roleOverrideOf и не принимает), поэтому обе эти схемы override игнорируют одинаково. */
+       В «Реле» и «Звонковых кнопках» механизм места всегда КНОПКА — переопределять нечего, поэтому
+       обе эти схемы override игнорируют одинаково. */
     const override = schemeId === "classic" ? roleOverrideOf(place) : null;
     let role;
     if (override) {
@@ -947,9 +973,10 @@ function plan(input, deps) {
     } else {
       /* НЕЗАКОНЧЕННАЯ ПРОХОДНАЯ (владелец, п.5): проходной номер встретился в проекте РОВНО РАЗ —
          второго места нет. ПРЕДУПРЕЖДАЕМ, а не считаем молча выключателем. Обычный (безномерной)
-         выключатель сюда не попадает: у его группы cross=false. */
+         выключатель сюда не попадает: у его группы cross=false. Если на другом посту стоит диммер,
+         placeCount >= 2 и предупреждение не срабатывает. */
       if (group.cross && group.placeCount === 1) { out.missingReason = GAPS.CROSS_LONELY; return out; }
-      role = placedRoles.get(index) || roleFor(schemeId, pos, group.placeCount);
+      role = hasDimmer ? ROLES.BUTTON : (placedRoles.get(index) || roleFor(schemeId, pos, group.placeCount));
       if (!role) { out.missingReason = GAPS.NO_ROLE; return out; }   /* предохранитель, см. isValidPlaceIndex */
     }
     out.role = role;
@@ -1094,8 +1121,9 @@ function plan(input, deps) {
      здесь: «Звонковые кнопки» дают ТЕ ЖЕ кнопки, но реле у них нет вовсе (владелец, письмо 16.09 §2).
      Потребители (смета, свод, лист монтажника) читают готовый relays/relayTotal и сами схему не
      проверяют — иначе правило «у bell реле нет» разъехалось бы копиями по документам. */
+  /* В группе с ведущим диммером импульсное реле НЕ начисляем: диммер сам является силовым модулем. */
   const relays = schemeCountsRelays(schemeId)
-    ? groups.map(g => ({ groupKey: g.key, groupLabel: g.label, buttonCount: g.places.length,
+    ? groups.filter(g => !dimmerGroups.has(g.key)).map(g => ({ groupKey: g.key, groupLabel: g.label, buttonCount: g.places.length,
         count: relayCount(g.places.length), article: null, articleKnown: false,
         note: "Импульсное реле — артикул не определён" }))
     : [];

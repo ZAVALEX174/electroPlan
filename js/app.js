@@ -1415,14 +1415,15 @@ function postGroupsPropHtml(post){
     return `<div class="post-groups"><div class="post-groups-head">Группы света</div>`
       +`<small class="prop-hint">В посте нет мест управления — группы света задавать негде.</small></div>`;
   const rows=keys.map((s,i)=>{
+    const isDimmer=controlPlaceKind(product(s.id))==="dimmer";
     const name=EPLightingGroups.normalizeGroup(s.group);
     const cross=EPLightingGroups.normalizeGroup(s.cross);
-    const mech=EPLightingGroups.roleOverrideOf({roleOverride:s.mech});
+    const mech=isDimmer?null:EPLightingGroups.roleOverrideOf({roleOverride:s.mech});
     const mechLabel=mech?EPLightingGroups.ROLE_LABELS[mech]:"";
     /* Связывает клавишу НОМЕР (проходная); имя — подпись для документов; без того и другого клавиша
-       это отдельный выключатель. Ручной механизм (ВАРИАНТ C) — отдельной пометкой, только когда
-       выбран: «как посчитано» строки не заслуживает. */
-    const main=cross?`проходная № ${esc(cross)}${name?` «${esc(name)}»`:""}`:(name?esc(name):"отдельный выключатель");
+       это отдельный выключатель (а ведущий диммер — сам себе силовой модуль). Ручной механизм
+       (ВАРИАНТ C) — отдельной пометкой, только когда выбран и слот не ведущий диммер. */
+    const main=cross?`проходная № ${esc(cross)}${name?` «${esc(name)}»`:""}`:(name?esc(name):(isDimmer?"ведущий диммер":"отдельный выключатель"));
     const extra=mechLabel?`<em>механизм: ${esc(mechLabel)} (вручную)</em>`:"";
     return `<div class="post-group-row ${cross||name?"has-group":"no-group"}"><span>Место ${i+1}</span>`
       +`<b>${main}</b>${extra}</div>`;
@@ -1804,13 +1805,14 @@ function renderProperties(){
 /* ЕДИНОЕ ОПРЕДЕЛЕНИЕ «МЕСТО УПРАВЛЕНИЯ» (§7.1). Клавиша (накладка на голый механизм, partRole="key")
    ИЛИ ЦЕЛЬНОЕ изделие с ролью управления светом — клавиша и механизм в одном артикуле (09001), у
    него нет partRole, а controlRole одна из ролей группы света (switch/changeover/inverter/button, те
-   же строки, что EPLightingGroups.ROLES). Возвращает "key" | "integrated" | null. Голый механизм,
-   розетка, датчик движения (controlRole="sensor") и Bluetooth (controlRole="bluetooth") местами
-   управления НЕ являются: они не встают в проходную и не заменяются по числу мест (вопрос владельцу —
-   см. отчёт). Все, кому нужно «есть ли здесь место / поле группы», спрашивают ЭТУ функцию, а не
-   заводят второй предикат: и чтение поста, и миграция старых проектов, и подбор механизма — один
-   источник. Однострочная стрелка НЕ случайно: поведенческие тесты вырезают её из app.js по одной. */
-const controlPlaceKind=item=>!item?null:item.partRole==="key"?"key":(!item.partRole&&(item.controlRole==="switch"||item.controlRole==="changeover"||item.controlRole==="inverter"||item.controlRole==="button")?"integrated":null);
+   же строки, что EPLightingGroups.ROLES), ИЛИ ведущий диммер (23 артикула VIMAR — сам является силовым
+   управляющим модулем, а связанные клавиши получают звонковые кнопки). Возвращает "key"|"integrated"|
+   "dimmer"|null. Голый механизм, розетка, датчик движения (controlRole="sensor") и Bluetooth
+   (controlRole="bluetooth") местами управления НЕ являются: они не встают в проходную и не заменяются
+   по числу мест. Все, кому нужно «есть ли здесь место / поле группы», спрашивают ЭТУ функцию, а не
+   заводят второй предикат. Однострочная стрелка и самодостаточная регулярка НЕ случайно: поведенческие
+   тесты вырезают её из app.js по одной и запускают в пустом vm-контексте. */
+const controlPlaceKind=item=>!item?null:item.partRole==="key"?"key":(!item.partRole&&(item.controlRole==="switch"||item.controlRole==="changeover"||item.controlRole==="inverter"||item.controlRole==="button")?"integrated":(item.kind==="mechanism"&&!item.partRole&&/^(?:09135\.1|14135\.1|14136|19135\.1|19136\.1|20135\.1|20136\.1|21134|30135)(?:\.|$)/i.test(String(item.code||"").trim())?"dimmer":null));
 const isKeyProduct=item=>controlPlaceKind(item)==="key";
 const isControlPlaceItem=item=>controlPlaceKind(item)!==null;
 const isBareMechanism=item=>!!item&&item.partRole==="bare_mechanism";
@@ -4367,7 +4369,7 @@ document.onkeydown=e=>{
   /* Отмена/возврат плана (Б4, ч.А). Решение по нажатию — чистый EPHistory.hotkeyAction: он сам
      пропускает текстовые поля (там Ctrl+Z — браузерная отмена ввода), разбирает Ctrl/⌘+Z/Y/Shift+Z и
      молчит при открытой модалке. Модалки, при которых не работаем, — те же пять окон, что и везде. */
-  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal","floorDialog"]
+  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal","floorDialog","offerFloorsModal"]
     .some(id=>{const m=$(id);return m&&m.classList.contains("open")});
   const histAction=EPHistory.hotkeyAction(e,{modalOpen:anyModalOpen});
   if(histAction){e.preventDefault();histAction==="undo"?undoPlan():redoPlan();return}
@@ -4541,7 +4543,7 @@ const lightingGroupsEditor=EPLightingGroupsEditor.attach({
   read:()=> (lightingGroupsBaseline=EPLightingGroupEdits.rows(state.posts,state.rooms,{
     keySlotKind,
     moduleLayout:post=>EPPosts.moduleLayout(post.mechanismIds,{product,mechanismSpan:spanForFrame(frameProduct(post.frameId))}),
-    roleLabel:role=>EPLightingGroups.ROLE_LABELS[EPLightingGroups.roleOverrideOf({roleOverride:role})]||""
+    roleLabel:(role,item)=>controlPlaceKind(item)==="dimmer"?"":(EPLightingGroups.ROLE_LABELS[EPLightingGroups.roleOverrideOf({roleOverride:role})]||"")
   })),
   apply:changes=>{
     const posts=EPLightingGroupEdits.apply(state.posts,lightingGroupsBaseline,changes,keySlotKind);
@@ -4582,14 +4584,9 @@ const {buildPostSheet,openInstallSheet}=EPDocs.attach({
   $,STANDARD_LABEL,assembledPostHtml,assembledPostSpec,buildEstimate,canvas,companyLogo,companySignature,
   companyStamp,companyTerms,displayCurrency,displayRate,docHeader,esc,frameProduct,installSheetOptions,
   keySlotKind,lightingHtml,lightingRowsFor,mechanismSpan,money,moneyShown,openInstallSheetWindow,postComposition,
-  postCost,postTotalCost,postsForGroupLinks,product,productImage,projectLighting,roomDisplayArea,roomNamePoint,scheduleSave,spanForFrame,state,toast
+  postCost,postTotalCost,postsForGroupLinks,product,productImage,projectLighting,roomDisplayArea,roomNamePoint,scheduleSave,spanForFrame,state,toast,
+  onOfferGenerated:()=>{topbar.syncProjectName();rightPanel.syncKpNumber();}
 });
-/* Автономер КП выдаётся ВНУТРИ generateCommercialOffer (docs.js) при первой печати пустого номера —
-   это ещё один путь, которым меняется docHeader.number (пишется в поле программно, без события). Следом
-   освежаем строку проекта в шапке тем же единственным syncProjectName (§7.1), оборачивая обработчик
-   #pdfBtn и НЕ трогая сам генератор КП. Вызов идемпотентен: при ручном/непустом номере строка не меняется. */
-const _generateOffer=$("pdfBtn").onclick;
-$("pdfBtn").onclick=function(e){if(_generateOffer)_generateOffer.call(this,e);topbar.syncProjectName();rightPanel.syncKpNumber();};
 
 /* Окно поста (конструктор) вынесено в js/postBuilder.js (И1, шаг 3). Поднимаем его ОДИН раз здесь, на
    самом низу файла, — к этому моменту определены все зависимости, которые окно берёт из app.js (нет TDZ),
@@ -4602,7 +4599,7 @@ $("pdfBtn").onclick=function(e){if(_generateOffer)_generateOffer.call(this,e);to
 const {openPostBuilder,renderPostSlotCountSelect,requestClosePostBuilder,builderRoomFilter}=EPPostBuilder.attach({
   $,STANDARD_GENITIVE,STANDARD_LABEL,WALL_STEP_LABEL,askWallScope,assembledPostHtml:builderAssembledPostHtml,
   backlightCatalogOptions,backlightRowSummary,bindProductPictureFallbacks,buildPostSheet,byKind,canvas,
-  compatibleMechanisms,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
+  compatibleMechanisms,controlPlaceKind,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
   frameFacingHintText,frameFacingLabels,frameFacingList,frameFacingSelectionLabels,frameOptions,frameProduct,
   frameSlotCount,frameSlotOptions,innardsEmptyText,installSheetOptions,isBareMechanism,isControlPlaceItem,keySlotKind,
   lightingFor,lightingHtml,lightingRowSummary,lightingRowsFor,mechanismModulesTotal,mechanismSpan,spanForFrame,

@@ -182,10 +182,11 @@ test("D6: ручной инвертор, которого в серии клав
   assert.equal(atPost(res, 1).missingReason, GAPS.NOT_IN_SERIES);
 });
 
-test("D6: roleOverrideOf принимает только выключатель/переключатель/инвертор", () => {
+test("D6: roleOverrideOf принимает выключатель/переключатель/инвертор/кнопку и отвергает мусор", () => {
   assert.equal(LG.roleOverrideOf({ roleOverride: "switch" }), ROLES.SWITCH);
   assert.equal(LG.roleOverrideOf({ roleOverride: "CHANGEOVER" }), ROLES.CHANGEOVER);
-  ["", "button", "проходной", "как посчитано", null, 5, {}].forEach(v =>
+  assert.equal(LG.roleOverrideOf({ roleOverride: "button" }), ROLES.BUTTON);
+  ["", "relay", "unknown", "проходной", "как посчитано", null, 5, {}].forEach(v =>
     assert.equal(LG.roleOverrideOf({ roleOverride: v }), null, `«${String(v)}» → расчёт`));
 });
 

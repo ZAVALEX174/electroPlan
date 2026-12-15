@@ -119,7 +119,7 @@ function collect(posts, deps) {
     const mechs = Array.isArray(p.keyMechanisms) ? p.keyMechanisms : [];
     ids.forEach((id, keyIndex) => {
       const item = product(id);
-      const kind = item ? controlKind(item) : null;   /* "key"|"integrated"|null */
+      const kind = item ? controlKind(item) : null;   /* "key"|"integrated"|"dimmer"|null */
       const isPlace = kind !== null;
       const group = groupText(groups[keyIndex]);
       const crossNo = groupText(crosses[keyIndex]);
@@ -439,17 +439,20 @@ function rowsByPost(plan, sources, gapTexts) {
     const key = addressKey(p);
     if (!key) return;
     const s = src[i] || {};
+    const kind = s.controlKind === "integrated" ? "integrated" : (s.controlKind === "dimmer" ? "dimmer" : "key");
     const row = {
       keyIndex: p.keyIndex,
       /* Вид места из collect: "integrated" — строка НЕ идёт отдельной позицией состава (изделие
-         уже подменено в mechanismIds), "key" — голый механизм за клавишей, позиция отдельная.
-         Потерянная клавиша (controlKind=null) — тоже "key" (её механизм считался бы отдельным). */
-      kind: s.controlKind === "integrated" ? "integrated" : "key",
+         уже подменено в mechanismIds), "dimmer" — ведущий диммер уже лежит в mechanismIds (доп.
+         механизма нет), "key" — голый механизм за клавишей, позиция отдельная. Потерянная клавиша
+         (controlKind=null) — тоже "key" (её механизм считался бы отдельным). */
+      kind,
       keyName: (s.key && s.key.name) || "",
       keyCode: (s.key && s.key.code) || "",
+      dimmerProduct: kind === "dimmer" ? (s.key || null) : null,
       groupLabel: p.groupLabel || "",
       placeNo: p.placeNo, placeCount: p.placeCount,
-      roleLabel: p.roleLabel || "",
+      roleLabel: p.roleLabel || (kind === "dimmer" ? "Диммер" : ""),
       product: p.product || null,
       code: p.code || "",
       name: p.product ? p.product.name : "",
@@ -519,12 +522,20 @@ function buildHtml(plan, deps) {
      случаях суффикса нет, врать про комнату мы не станем. */
   const room = label => label ? ` · ${esc(label)}` : "";
 
+  const planPlaces = Array.isArray(plan.places) ? plan.places : [];
   const groupRows = groups.map(g => {
-    const done = ["switch", "changeover", "inverter", "button"]
+    const dimmers = (Array.isArray(g.places) ? g.places : [])
+      .filter(i => {
+        const p = typeof i === "number" ? planPlaces[i] : i;
+        return !!(p && p.kind === "dimmer");
+      }).length;
+    const parts = [];
+    if (dimmers > 0) parts.push(`Диммер — ${dimmers}`);
+    ["switch", "changeover", "inverter", "button"]
       .map(role => ({ role, need: g.rolesRequired[role] || 0, got: g.roles[role] || 0 }))
       .filter(x => x.need > 0)
-      .map(x => `${esc(roleLabel(plan, x.role))} — ${x.got}${x.got === x.need ? "" : ` из ${x.need}`}`)
-      .join(", ");
+      .forEach(x => parts.push(`${esc(roleLabel(plan, x.role))} — ${x.got}${x.got === x.need ? "" : ` из ${x.need}`}`));
+    const done = parts.join(", ");
     return `<div style="${S.row}"><span style="${S.cell}">Группа «${esc(g.label)}»${room(g.roomLabel)} · мест управления: ${g.placeCount}</span>`
       + `<b style="${S.cellRight}">${esc(done || "—")}</b></div>`;
   }).join("");

@@ -504,13 +504,16 @@ function buildHtml(data, deps) {
     const groups = new Map();   /* Map сохраняет порядок первого появления помещения */
     posts.forEach(p => {
       const room = (p.room && String(p.room).trim()) || "Без помещения";
-      if (!groups.has(room)) groups.set(room, []);
-      groups.get(room).push(p);
+      const floor = p.floorName && String(p.floorName).trim() ? String(p.floorName).trim() : "";
+      const key = floor ? `${floor} · ${room}` : room;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
     });
     body = [...groups].map(([room, list]) =>
       `<div class="room-group"><h2 class="room-heading">${esc(room)}</h2>${list.map(renderPost).join("")}</div>`
     ).join("");
   }
+  const interFloorLinks = (deps && deps.interFloorLinksHtml) || (data && data.interFloorLinksHtml) || "";
 
   const title = esc(data.title || "Лист монтажника");
   const subtitle = esc(data.subtitle || (single ? "Помодульная раскладка поста" : "Помодульная раскладка постов по проекту"));
@@ -595,7 +598,7 @@ function buildHtml(data, deps) {
   </div>
   ${headerRows ? `<div class="doc-head">${headerRows}</div>` : ""}
   ${opt.plan ? (data.planBlockHtml || "") : ""}
-  ${body}
+  ${body}${interFloorLinks ? "\n  " + interFloorLinks : ""}
   ${opt.lighting && data.lightingHtml ? `<div class="lighting-block">${data.lightingHtml}</div>` : ""}
   ${opt.description ? `<div class="footer">Документ для монтажа. Позиции модулей указаны слева направо, как в собранной накладке.</div>` : ""}
   ${opt.supplier ? (data.supplierSpecHtml || "") : ""}

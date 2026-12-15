@@ -54,17 +54,26 @@ function fragmentFrames(plan, count) {
 
 function buildHtml(spec, count, renderer, deps) {
   if (!spec) return "";
+  const floorName = (spec.floorName && String(spec.floorName).trim())
+    || (deps && deps.floorName && String(deps.floorName).trim()) || "";
+  const withFloor = text => floorName ? `${floorName} — ${text}` : text;
   const print = { ...spec, maxWidthMm, maxHeightMm, note };
   const plan = renderer.layout(print);
   if (!plan) return "";
   const frames = fragmentFrames(plan, count);
-  if (!frames.length) return renderer.buildHtml({ ...print, flowNext: true }, deps, plan);
+  if (!frames.length) {
+    return renderer.buildHtml(
+      floorName ? { ...print, title: withFloor(spec.title || "Расположение постов на плане"), flowNext: true }
+        : { ...print, flowNext: true },
+      deps, plan
+    );
+  }
 
   const draw = (layout, title, caption, clipFrame) =>
     renderer.buildHtml({ ...print, title, note: caption, clipFrame }, deps, layout);
-  const overview = draw(plan, "Общий план", `На следующих страницах — ${count} увеличенных фрагмента. ${note}`, false);
+  const overview = draw(plan, withFloor("Общий план"), `На следующих страницах — ${count} увеличенных фрагмента. ${note}`, false);
   return overview + frames.map(([position, ...rect], index) =>
-    draw(crop(plan, ...rect), `Фрагмент ${index + 1} из ${count} · ${position}`,
+    draw(crop(plan, ...rect), withFloor(`Фрагмент ${index + 1} из ${count} · ${position}`),
       "Часть соседней области видна для ориентира. Номера постов соответствуют карточкам.", true)
   ).join("");
 }
