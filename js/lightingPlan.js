@@ -360,6 +360,20 @@ function resolveMechanism(query, mechanisms, deps) {
    Кандидатов ноль ИЛИ больше одного и разобрать нечем → product=null: подставлять первого или
      «что-нибудь похожее» нельзя (владелец: «программа прямо говорит, чего не хватает»). Ноль —
      честный пробел NOT_IN_SERIES у plan; больше одного — ambiguous, интерфейс покажет кандидатов. */
+/* Точечное правило для Eikon Vintage (тумблеры 22004.xx и кнопки-тумблеры 22008.xx):
+   1) в серии нет отдельного цельного выключателя (role="switch") — переключатель 22004.xx
+      допустим как выключатель на одном месте (и 22008.xx при запросе switch меняется на 22004.xx);
+   2) для отделок с пустым цветовым ключом (.89 латунь и .90 воронёная сталь) различаем пары
+      22004.xx ↔ 22008.xx по суффиксу артикула, сохраняя все строгие проверки серии и совместимости.
+   Не переносится на другие серии. */
+function vintageToggleParts(item, seriesOf, codeOf) {
+  if (!item) return null;
+  const series = (seriesOf(item) || []).map(s => text(s).trim().toLowerCase());
+  if (!series.includes("eikon vintage")) return null;
+  const m = text(codeOf(item)).trim().match(/^(22004|22008)\.([0-9A-Za-z]+)$/);
+  return m ? { base: m[1], suffix: m[2].toUpperCase() } : null;
+}
+
 function resolveReplacement(query, products, deps) {
   const q = query || {};
   const source = q.source;
@@ -382,27 +396,44 @@ function resolveReplacement(query, products, deps) {
   const span = spanOf(source);
   const colorKey = colorKeyOf(source);
   const srcAxial = axialOf(source);
+  const srcVintage = vintageToggleParts(source, seriesOf, codeOf);
   /* Функциональную группу/подгруппу сравниваем НОРМАЛИЗОВАННО (Д5): снятое изделие несёт их строчными,
      активное — с заглавной, и строгое === теряло замену снятому. groupKey — одно правило на проект. */
   const fg = groupKey(fgOf(source)), fsg = groupKey(fsgOf(source));
-  const candidates = (Array.isArray(products) ? products : []).filter(item =>
-    item && item !== source
-    && !partOf(item)
-    && roleOf(item) === role
-    && text(codeOf(item)).trim() !== ""
-    && spanOf(item) === span
-    && colorKeyOf(item) === colorKey
-    && groupKey(fgOf(item)) === fg
-    /* ОСЕВОЕ меняется ТОЛЬКО осевым, не-осевое — только не-осевым (владелец 01.11): так осевой
-       переключатель 14104.2 отделён от не-осевого «тройного» 14007 (63,30 €), а осевой инвертор
-       19113.B — от не-осевого ИК-датчика/реле 19181.B. */
-    && axialOf(item) === srcAxial
-    /* Подгруппу (fsg) НЕ требуем, когда ОБА осевые: номенклатура осевым изделиям Arke проставляет fsg
-       непоследовательно (19100.B без подгруппы, его инвертор 19113.B — «Осевые механизмы»), и строгое
-       равенство теряло бы законную пару. Осевой фильтр выше уже не пускает сюда датчики/реле, поэтому
-       послабление безопасно. В остальных (не-осевых) случаях fsg отсекает как прежде. */
-    && (srcAxial || groupKey(fsgOf(item)) === fsg)
-    && seriesMatch(seriesOf(source), seriesOf(item)));
+  const list = Array.isArray(products) ? products : [];
+  const findCandidates = wantedRole => {
+    let found = list.filter(item =>
+      item && item !== source
+      && !partOf(item)
+      && roleOf(item) === wantedRole
+      && text(codeOf(item)).trim() !== ""
+      && spanOf(item) === span
+      && colorKeyOf(item) === colorKey
+      && groupKey(fgOf(item)) === fg
+      /* ОСЕВОЕ меняется ТОЛЬКО осевым, не-осевое — только не-осевым (владелец 01.11): так осевой
+         переключатель 14104.2 отделён от не-осевого «тройного» 14007 (63,30 €), а осевой инвертор
+         19113.B — от не-осевого ИК-датчика/реле 19181.B. */
+      && axialOf(item) === srcAxial
+      /* Подгруппу (fsg) НЕ требуем, когда ОБА осевые: номенклатура осевым изделиям Arke проставляет fsg
+         непоследовательно (19100.B без подгруппы, его инвертор 19113.B — «Осевые механизмы»), и строгое
+         равенство теряло бы законную пару. Осевой фильтр выше уже не пускает сюда датчики/реле, поэтому
+         послабление безопасно. В остальных (не-осевых) случаях fsg отсекает как прежде. */
+      && (srcAxial || groupKey(fsgOf(item)) === fsg)
+      && seriesMatch(seriesOf(source), seriesOf(item)));
+    if (found.length > 1 && srcVintage) {
+      const bySuffix = found.filter(item => {
+        const parts = vintageToggleParts(item, seriesOf, codeOf);
+        return parts && parts.suffix === srcVintage.suffix;
+      });
+      if (bySuffix.length) found = bySuffix;
+    }
+    return found;
+  };
+  let candidates = findCandidates(role);
+  if (!candidates.length && role === "switch" && srcVintage) {
+    if (roleOf(source) === "changeover") return { product: source, candidates: [source], ambiguous: false };
+    candidates = findCandidates("changeover");
+  }
   if (candidates.length === 1) return { product: candidates[0], candidates, ambiguous: false };
   return { product: null, candidates, ambiguous: candidates.length > 1 };
 }

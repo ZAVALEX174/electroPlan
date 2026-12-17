@@ -547,7 +547,6 @@ function buildRegistry(places, seriesOf) {
   const seen = new Map();             /* identity → входной индекс первого места */
   const postsAt = new Map();          /* «ключ группы + адрес поста» → запись в group.posts */
   const controlAt = new Map();        /* «ключ группы + место управления» → порядковый номер места в группе */
-  const crossAt = new Map();          /* «проходная + адрес поста» → входные индексы клавиш этого номера в этом посту */
   const order = canonicalOrder(list, seriesOf);
 
   order.forEach(index => {
@@ -588,13 +587,20 @@ function buildRegistry(places, seriesOf) {
        нечем (та же логема, что у keyIndex в identityOf — неизвестно, значит не сливаем). Номер
        места назначается в КАНОНИЧЕСКОМ порядке (order выше), поэтому какие посты получат
        переключатели, а какие инверторы, от порядка входа не зависит. */
-    const placeAt = address.key !== null ? address.key : ("orphan:" + index);
+    /* Для проходной группы (cross:true, связанной по № проходной) две разные клавиши одной рамки
+       считаются двумя отдельными местами управления (решение владельца 17.12 по встрече 30.11):
+       единица счёта — identityOf (пост + клавиша). Для безномерной группы по имени внутри комнаты
+       сохраняется прежнее правило (пост = одно место, чтобы не ломать старые проекты). Повтор одной
+       и той же клавиши (одинаковый identityOf) отсекается выше как DUPLICATE_PLACE. */
+    const placeAt = eff.cross
+      ? (identity !== null ? identity : ("orphan:" + index))
+      : (address.key !== null ? address.key : ("orphan:" + index));
     const atControl = JSON.stringify([key, placeAt]);   /* склейка строк дала бы ложные совпадения */
     let ordinal = controlAt.get(atControl);
     if (ordinal === undefined) {
       ordinal = group.placeCount;      /* следующий номер места = текущее их число */
       controlAt.set(atControl, ordinal);
-      group.placeCount++;              /* ← ЧИСЛО МЕСТ считаем по ПОСТАМ, а не по клавишам */
+      group.placeCount++;
     }
     group.placeOrdinals.push(ordinal);
 
@@ -611,17 +617,13 @@ function buildRegistry(places, seriesOf) {
         group.posts.push(post);
       }
       post.placeCount++;
-      /* ДУБЛЬ ПРОХОДНОГО НОМЕРА ВНУТРИ ОДНОГО ПОСТА (владелец, п.4: это ошибка). Копим индексы
-         клавиш проходной группы по посту; две и больше в одном посту — ошибка данных (нельзя
-         повесить один проходной на две клавиши одной рамки). Считаем только для проходных групп
-         (cross): у безномерной группы две клавиши одного поста — законная «пять выключателей». */
-      if (eff.cross) { let arr = crossAt.get(at); if (!arr) { arr = []; crossAt.set(at, arr); } arr.push(index); }
     }
   });
 
-  /* Клавиши, попавшие в дубль проходного номера внутри поста (см. выше) — их индексы для plan. */
+  /* Сохраняем поле crossDuplicates (пустой Set) ради обратной совместимости формы возврата:
+     по решению владельца от 17.12 разные клавиши одного поста с общим № проходной — отдельные места,
+     а не ошибка; повтор одной и той же клавиши ловит duplicates (DUPLICATE_PLACE). */
   const crossDuplicates = new Set();
-  crossAt.forEach(arr => { if (arr.length > 1) arr.forEach(i => crossDuplicates.add(i)); });
 
   /* groups — канонический порядок (по первому месту группы), byKey — быстрый доступ по ключу. */
   return { groups, byKey, duplicates, order, crossDuplicates };
@@ -710,9 +712,10 @@ const GAPS = {
   SCHEME_NOT_READY: "scheme-not-implemented", /* схема известна, но правил расчёта для неё нет (см. supported) */
   SCHEME_UNKNOWN: "scheme-unknown",       /* идентификатор схемы не распознан вовсе */
   RELAY_ARTICLE: "relay-article-unknown", /* реле посчитано числом, артикул не определён */
-  CROSS_DUP_IN_POST: "cross-duplicate-in-post", /* один проходной номер на двух клавишах одного поста — ошибка */
+  CROSS_DUP_IN_POST: "cross-duplicate-in-post", /* исторический код: оставлен для совместимости */
   CROSS_LONELY: "cross-single-place",     /* проходной номер встречается в проекте один раз — пары нет */
-  CROSS_MIXED_SCHEMES: "cross-mixed-schemes" /* проходная соединяет комнаты с разными схемами — считаем по схеме проекта, предупреждаем */
+  CROSS_MIXED_SCHEMES: "cross-mixed-schemes", /* проходная соединяет комнаты с разными схемами — считаем по схеме проекта, предупреждаем */
+  DIMMER_MULTIPLE: "dimmer-multiple-masters" /* в одной группе света указано больше одного ведущего диммера */
 };
 const GAP_TEXTS = {
   [GAPS.NO_SERIES]: "У клавиши не определена серия — механизм не подобрать",
@@ -726,10 +729,11 @@ const GAP_TEXTS = {
   [GAPS.DUPLICATE_PLACE]: "Место управления указано дважды — повтор в расчёт не взят",
   [GAPS.SCHEME_NOT_READY]: "Для выбранной схемы электрики не заданы правила расчёта — механизмы не подобраны",
   [GAPS.SCHEME_UNKNOWN]: "Схема электрики не распознана — расчёт недоступен",
-  [GAPS.RELAY_ARTICLE]: "Импульсное реле: артикул не определён (в каталоге и номенклатуре VIMAR отсутствует)",
+  [GAPS.RELAY_ARTICLE]: "Импульсное реле: артикул не определён (в каталоге и номенклатуре VIMAR отсутствует; стоимость реле в итог не включена)",
   [GAPS.CROSS_DUP_IN_POST]: "Один проходной номер стоит на двух клавишах одного поста — это ошибка; механизм не подобран",
   [GAPS.CROSS_LONELY]: "Проходной номер встречается в проекте только раз — второго места нет; проверьте связь",
-  [GAPS.CROSS_MIXED_SCHEMES]: "Проходная соединяет комнаты с разными схемами электрики — рассчитана по схеме проекта"
+  [GAPS.CROSS_MIXED_SCHEMES]: "Проходная соединяет комнаты с разными схемами электрики — рассчитана по схеме проекта",
+  [GAPS.DIMMER_MULTIPLE]: "В одной группе света указано несколько диммеров — оставьте один ведущий диммер, остальные замените кнопками"
 };
 
 /* ⚠️ ПРОБЕЛ ПРОЕКТА ≠ ПРОБЕЛ ПОСТАВКИ, И РАЗЛИЧАЕТ ИХ ОДИН СПИСОК НА ВСЕ ДОКУМЕНТЫ.
@@ -747,7 +751,7 @@ const GAP_TEXTS = {
 /* Проходные пробелы (нет пары у номера; один номер на двух клавишах поста) — это НЕДОЗАПОЛНЕННЫЙ
    ЗАМЫСЕЛ, а не пробел поставки: заказать тут нечего, человек не достроил связь. Место таких строк —
    в блоке «Группы света» с причиной, а не в накладной поставщика и обвязке монтажника. */
-const PROJECT_GAPS = [GAPS.SCHEME_NOT_READY, GAPS.SCHEME_UNKNOWN, GAPS.CROSS_DUP_IN_POST, GAPS.CROSS_LONELY, GAPS.CROSS_MIXED_SCHEMES];
+const PROJECT_GAPS = [GAPS.SCHEME_NOT_READY, GAPS.SCHEME_UNKNOWN, GAPS.CROSS_DUP_IN_POST, GAPS.CROSS_LONELY, GAPS.CROSS_MIXED_SCHEMES, GAPS.DIMMER_MULTIPLE];
 const isProjectGap = reason => PROJECT_GAPS.indexOf(reason) >= 0;
 const isSupplyGap = reason => !!reason && !isProjectGap(reason);
 
@@ -859,10 +863,15 @@ function plan(input, deps) {
 
   /* Группы с ведущим диммером: сам диммер является силовым управляющим модулем, а все остальные
      места его группы (если не переопределены руками) автоматически получают звонковую кнопку
-     вместо классических переключателей/инверторов и НЕ требуют импульсного реле. */
+     вместо классических переключателей/инверторов и НЕ требуют импульсного реле.
+     Если в одной группе указано >= 2 ведущих диммеров — явно размещённые изделия сохраняются,
+     но фиксируем предупреждение конфликта DIMMER_MULTIPLE. */
   const dimmerGroups = new Set();
+  const multiDimmerGroups = new Map();
   registry.groups.forEach(group => {
-    if (group.places.some(i => list[i] && list[i].controlKind === "dimmer")) dimmerGroups.add(group.key);
+    const dimmerIndices = group.places.filter(i => list[i] && list[i].controlKind === "dimmer");
+    if (dimmerIndices.length > 0) dimmerGroups.add(group.key);
+    if (dimmerIndices.length > 1) multiDimmerGroups.set(group.key, dimmerIndices);
   });
 
   // Пробный подбор проверяет только совместимость: диагностику печатаем
@@ -876,7 +885,7 @@ function plan(input, deps) {
         const place = list[index] || {};
         const width = Number(place.key?.moduleSpan);
         return {
-          fixed: !!roleOverrideOf(place) || keyUnknownOf(place) || registry.crossDuplicates.has(index),
+          fixed: !!roleOverrideOf(place) || keyUnknownOf(place),
           width: Number.isFinite(width) && width > 0 ? width : 0
         };
       },
@@ -937,11 +946,6 @@ function plan(input, deps) {
        подстановки — правило проекта. Отдельным тестом это не воспроизвести (потому и держится на
        конструкции, а не на проверке). */
     if (!group || !counted) { out.missingReason = GAPS.NO_ROLE; return out; }
-
-    /* ОШИБКА: один проходной номер на двух клавишах ОДНОГО поста (владелец, п.4). Красный пробел,
-       механизм не подставляем. Это ошибка данных, а не предпочтение расчёта, — поэтому она стоит
-       ДО ручного переопределения и переопределением не гасится: сначала человек чинит номер. */
-    if (group.cross && registry.crossDuplicates.has(index)) { out.missingReason = GAPS.CROSS_DUP_IN_POST; return out; }
 
     /* Ведущий диммер сам является силовым управляющим модулем: отдельный механизм за ним НЕ
        подбираем, одиночный диммер валиден сам по себе (CROSS_LONELY не ставим), пробела нет. */
@@ -1074,6 +1078,12 @@ function plan(input, deps) {
         ? { kind: p.missingReason, groupKey: group.key, groupLabel: group.label, places: [index] }
         : { kind: p.missingReason, places: [index] });
     });
+    registry.groups.forEach(group => {
+      const dimmerIndices = multiDimmerGroups.get(group.key);
+      if (dimmerIndices && dimmerIndices.length > 1) {
+        addGap({ kind: GAPS.DIMMER_MULTIPLE, groupKey: group.key, groupLabel: group.label, places: dimmerIndices });
+      }
+    });
   }
 
   /* Итоги — ПОДСЧЁТОМ ролей в распределении, без второй формулы. Их ДВА, и это принципиально:
@@ -1125,7 +1135,7 @@ function plan(input, deps) {
   const relays = schemeCountsRelays(schemeId)
     ? groups.filter(g => !dimmerGroups.has(g.key)).map(g => ({ groupKey: g.key, groupLabel: g.label, buttonCount: g.places.length,
         count: relayCount(g.places.length), article: null, articleKnown: false,
-        note: "Импульсное реле — артикул не определён" }))
+        note: "Импульсное реле — артикул не определён, стоимость не включена" }))
     : [];
   const relayTotal = relays.reduce((sum, r) => sum + r.count, 0);
   if (relayTotal > 0) addGap({ kind: GAPS.RELAY_ARTICLE });

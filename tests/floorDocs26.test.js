@@ -533,3 +533,42 @@ test("4. filterLighting: Этаж 1 (classic, 20 €) + Этаж 2 (relay, 25 �
   assert.equal(LP.buildHtml(docSocketLight.plan, { esc, moneyShown: n => `${n} €` }), "",
     "buildHtml возвращает пустую строку при 0 групп света на выбранных этажах");
 });
+
+test("10. EPFloorDocs.filterLighting: при выборе части этажей placeCount проходной с двумя клавишами в одном посту равен 2", () => {
+  const floors = [
+    { id: "f1", name: "Этаж 1" },
+    { id: "f2", name: "Этаж 2" }
+  ];
+  const rooms = [
+    { id: "r1", floorId: "f1", name: "Холл 1" },
+    { id: "r2", floorId: "f2", name: "Холл 2" }
+  ];
+  const key = { id: 101, kind: "mechanism", partRole: "key", code: "31000.B", name: "Клавиша", series: ["Linea"], price: 5, moduleSpan: 1 };
+  const sw = { id: 201, kind: "mechanism", partRole: "bare_mechanism", controlRole: "changeover", code: "30004", name: "Переключатель", series: ["Linea"], price: 15, moduleSpan: 1 };
+  const inv = { id: 202, kind: "mechanism", partRole: "bare_mechanism", controlRole: "inverter", code: "30012", name: "Инвертор", series: ["Linea"], price: 25, moduleSpan: 1 };
+  const prods = new Map([[101, key], [201, sw], [202, inv]]);
+  const product = id => prods.get(id) || null;
+  const posts = [
+    { id: "p1", floorId: "f1", roomId: "r1", number: 1, mechanismIds: [101, 101], keyGroups: ["Лестница", "Лестница"], keyCrossNumbers: ["Л1", "Л1"], keyMechanisms: [] },
+    { id: "p2", floorId: "f2", roomId: "r2", number: 2, mechanismIds: [101], keyGroups: ["Лестница"], keyCrossNumbers: ["Л1"], keyMechanisms: [] }
+  ];
+  const sources = LP.collect(posts, { product, seriesOf: p => p.series || [], controlKind: p => (p && p.partRole === "key" ? "key" : null) });
+  const plan = LBR.planByRooms({
+    places: sources,
+    projectScheme: "classic",
+    partitionKeyOf: p => (posts.find(po => po.id === p.postId) || {}).roomId || null,
+    schemeForPartition: () => "classic",
+    crossKeyOf: p => LG.crossGroupKey(p.crossNo),
+    plan: LG.plan,
+    planDeps: {
+      seriesOf: p => p.series || [],
+      findMechanism: ({ role }) => (role === "changeover" ? sw : role === "inverter" ? inv : null)
+    }
+  });
+  assert.equal(plan.groups[0].placeCount, 3, "в полном проекте 3 места (2 клавиши в p1 + 1 в p2)");
+
+  const filtered = EPFloorDocs.filterLighting({ plan, places: sources }, [posts[0]], [rooms[0]]);
+  assert.equal(filtered.plan.groups.length, 1);
+  assert.equal(filtered.plan.groups[0].placeCount, 2, "на Этаже 1 остались 2 клавиши в посту p1 → placeCount === 2");
+  assert.equal(filtered.plan.groups[0].places.length, 2);
+});

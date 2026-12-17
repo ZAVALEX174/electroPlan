@@ -26,11 +26,12 @@ const MECH = {
   "20001.0": { id: 201453, code: "20001.0", price: 20.26, series: ["Eikon Evo", "Eikon Exe"] }, // выключатель
   "20005.0": { id: 201454, code: "20005.0", price: 25.79, series: ["Eikon Evo", "Eikon Exe"] }, // переключатель
   "20013.0": { id: 201456, code: "20013.0", price: 42.33, series: ["Eikon Evo", "Eikon Exe"] }, // инвертор
+  "20008.0": { id: 201455, code: "20008.0", price: 22.90, series: ["Eikon Evo", "Eikon Exe"] }, // кнопка
   "09001.0.250": { id: 200066, code: "09001.0.250", price: 7.13, series: ["Neve Up"] },
   "09005.0.250": { id: 200071, code: "09005.0.250", price: 8.86, series: ["Neve Up"] }
   /* У Neve Up голого инвертора НЕТ — на этом проверяем «ручной инвертор, а его в серии нет». */
 };
-const ROLE_OF = { "20001.0": ROLES.SWITCH, "20005.0": ROLES.CHANGEOVER, "20013.0": ROLES.INVERTER,
+const ROLE_OF = { "20001.0": ROLES.SWITCH, "20005.0": ROLES.CHANGEOVER, "20013.0": ROLES.INVERTER, "20008.0": ROLES.BUTTON,
   "09001.0.250": ROLES.SWITCH, "09005.0.250": ROLES.CHANGEOVER };
 const ALL = Object.values(MECH);
 const findMechanism = ({ role, series }) => {
@@ -118,24 +119,79 @@ test("D3 (legacy): без номеров одинаковое имя всё ещ
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);
 });
 
-/* ─────────────────── Решение 4: дубль номера в одном посте — ошибка ─────────────────── */
+/* ─────────────────── Решение 4 (обновлено 17.12): две клавиши одного поста с общим № проходной ─────────────────── */
 
-test("D4: один номер на ДВУХ клавишах одного поста — ошибка, механизм не подобран", () => {
-  /* Мутация: не заводить crossDuplicates (или не проверять его в plan) — обе клавиши получили бы
-     механизм молча, тест покраснеет. */
+test("D4: две разные клавиши одного поста с одинаковым № проходной — два места и два переключателя", () => {
+  /* Решение владельца 17.12: разные клавиши одной рамки с общим № проходной считаются двумя
+     местами (2 переключателя). Повтор той же клавиши (одинаковый keyIndex) остаётся DUPLICATE_PLACE. */
   const res = run([at(1, { crossNo: "9", keyIndex: 0 }), at(1, { crossNo: "9", keyIndex: 1 })]);
   const k0 = atPost(res, 1, 0), k1 = atPost(res, 1, 1);
-  assert.equal(k0.missingReason, GAPS.CROSS_DUP_IN_POST);
-  assert.equal(k1.missingReason, GAPS.CROSS_DUP_IN_POST);
-  assert.equal(k0.code, null);
-  assert.equal(k1.code, null);
+  assert.equal(res.groups.length, 1);
+  assert.equal(res.groups[0].placeCount, 2);
+  assert.equal(k0.missing, false);
+  assert.equal(k1.missing, false);
+  assert.equal(k0.role, ROLES.CHANGEOVER);
+  assert.equal(k1.role, ROLES.CHANGEOVER);
+  assert.equal(k0.code, "20005.0");
+  assert.equal(k1.code, "20005.0");
+  assert.equal(res.missingTotal, 0);
 });
 
-test("D4: дубль в одном посте не портит СОСЕДА той же проходной", () => {
-  /* p1 с дублем + p2 — чистый: p2 обязан остаться переключателем (N считает посты, дубль-пост один). */
-  const res = run([at(1, { crossNo: "9", keyIndex: 0 }), at(1, { crossNo: "9", keyIndex: 1 }), at(2, { crossNo: "9" })]);
-  assert.equal(atPost(res, 2).role, ROLES.CHANGEOVER, "сосед считается штатно");
-  assert.equal(atPost(res, 2).missing, false);
+test("D4: две клавиши в одном посте + третья в соседнем → два переключателя и один инвертор (с учётом ширины)", () => {
+  const res = run([
+    at(1, { crossNo: "9", keyIndex: 0 }),
+    at(1, { crossNo: "9", keyIndex: 1 }),
+    at(2, { crossNo: "9", keyIndex: 0 })
+  ]);
+  assert.equal(res.groups[0].placeCount, 3);
+  assert.equal(res.totals[ROLES.CHANGEOVER], 2);
+  assert.equal(res.totals[ROLES.INVERTER], 1);
+  assert.equal(atPost(res, 1, 0).role, ROLES.CHANGEOVER);
+  assert.equal(atPost(res, 1, 1).role, ROLES.CHANGEOVER);
+  assert.equal(atPost(res, 2, 0).role, ROLES.INVERTER);
+  assert.equal(atPost(res, 2, 0).code, "20013.0");
+  assert.equal(res.missingTotal, 0);
+
+  /* Широкая клавиша (2М) внутри того же поста забирает инвертор при наличии probeMechanism. */
+  const wideKey = { id: 101, name: "Клавиша 2М", series: EIKON, moduleSpan: 2 };
+  const narrowKey = { id: 102, name: "Клавиша 1М", series: EIKON, moduleSpan: 1 };
+  const resWide = LG.plan({
+    scheme: "classic",
+    places: [
+      at(1, { crossNo: "9", keyIndex: 0, key: narrowKey }),
+      at(1, { crossNo: "9", keyIndex: 1, key: wideKey }),
+      at(2, { crossNo: "9", keyIndex: 0, key: narrowKey })
+    ]
+  }, { ...deps, probeMechanism: deps.findMechanism });
+  assert.equal(atPost(resWide, 1, 1).role, ROLES.INVERTER, "широкая клавиша 2М получила инвертор");
+  assert.equal(atPost(resWide, 1, 0).role, ROLES.CHANGEOVER);
+  assert.equal(atPost(resWide, 2, 0).role, ROLES.CHANGEOVER);
+});
+
+test("D4: повтор входной записи ОДНОЙ И ТОЙ ЖЕ клавиши остаётся ошибкой DUPLICATE_PLACE", () => {
+  const res = run([
+    at(1, { crossNo: "9", keyIndex: 0 }),
+    at(1, { crossNo: "9", keyIndex: 0 }),
+    at(2, { crossNo: "9", keyIndex: 0 })
+  ]);
+  assert.equal(res.groups[0].placeCount, 2, "настоящий дубль не увеличивает число мест");
+  assert.equal(res.places[1].missingReason, GAPS.DUPLICATE_PLACE);
+  assert.equal(res.places[0].role, ROLES.CHANGEOVER);
+  assert.equal(res.places[2].role, ROLES.CHANGEOVER);
+});
+
+test("D4: на холсте не рисуется петля между двумя клавишами одного поста с общим № проходной", () => {
+  const key = LG.crossGroupKey("9");
+  /* postsForGroupLinks схлопывает дубль ключа в рамках одного поста — в цепочке пост один → 0 линий. */
+  const onlyOnePost = EPPlanLabels.groupChains([
+    { number: 1, x: 10, y: 10, room: "r:1", groups: [{ key, label: "9", global: true }] }
+  ]);
+  assert.equal(onlyOnePost.length, 0, "петли на сам пост нет");
+  const twoPosts = EPPlanLabels.groupChains([
+    { number: 1, x: 10, y: 10, room: "r:1", groups: [{ key, label: "9", global: true }] },
+    { number: 2, x: 90, y: 90, room: "r:2", groups: [{ key, label: "9", global: true }] }
+  ]);
+  assert.equal(twoPosts.length, 1, "между двумя постами ровно одна линия");
 });
 
 /* ─────────────────── Решение 5: одинокий номер — предупреждение ─────────────────── */
@@ -169,9 +225,17 @@ test("D6: ручной механизм ГАСИТ предупреждение 
   assert.equal(atPost(res, 1).code, "20005.0");
 });
 
-test("D6: ручной механизм НЕ гасит ошибку дубля номера в посте (ошибка данных сильнее выбора)", () => {
-  const res = run([at(1, { crossNo: "9", keyIndex: 0, roleOverride: "switch" }), at(1, { crossNo: "9", keyIndex: 1 })]);
-  assert.equal(atPost(res, 1, 0).missingReason, GAPS.CROSS_DUP_IN_POST, "дубль важнее ручного выбора");
+test("D6: ручной механизм на одной из двух клавиш одного поста с общим № проходной уважается", () => {
+  const res = run([
+    at(1, { crossNo: "9", keyIndex: 0, roleOverride: "button" }),
+    at(1, { crossNo: "9", keyIndex: 1 })
+  ]);
+  assert.equal(atPost(res, 1, 0).missing, false);
+  assert.equal(atPost(res, 1, 0).role, ROLES.BUTTON, "у первой клавиши — ручная кнопка");
+  assert.equal(atPost(res, 1, 0).code, "20008.0");
+  assert.equal(atPost(res, 1, 1).missing, false);
+  assert.equal(atPost(res, 1, 1).role, ROLES.CHANGEOVER, "у второй — расчётный переключатель");
+  assert.equal(atPost(res, 1, 1).code, "20005.0");
 });
 
 test("D6: ручной инвертор, которого в серии клавиши НЕТ (Neve Up) — честный пробел, не чужая серия", () => {

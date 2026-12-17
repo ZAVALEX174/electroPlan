@@ -371,7 +371,9 @@ function filterLighting(light, allowedPosts, allowedRooms) {
       ))
       : [];
     const allGroupPlacesKept = keptOld.length === rawIdx.length;
-    const placeCount = allGroupPlacesKept ? g.placeCount : (keptPosts.length || keptOld.length);
+    /* Для проходной группы (g.cross) каждая клавиша — отдельное место управления (в том числе две
+       разные клавиши одного поста), поэтому при выборе части этажей считаем по оставшимся местам. */
+    const placeCount = allGroupPlacesKept ? g.placeCount : (g.cross ? keptOld.length : (keptPosts.length || keptOld.length));
 
     filteredGroups.push(Object.assign({}, g, {
       placeCount,

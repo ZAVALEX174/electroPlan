@@ -964,11 +964,11 @@
 <!-- Чистый модуль (ни DOM, ни state): подбор механизма по группе света и схеме электрики.
      Считается по ВСЕМУ проекту, результат отдаётся в состав поста, поэтому грузится до postfit/posts. -->
 <script src="js/lightingRolePlacement.js?v=20261207.2"></script>
-<script src="js/lightingGroups.js?v=20261215.4"></script>
+<script src="js/lightingGroups.js?v=20261217.1"></script>
 <!-- Связка модуля групп света с проектом: сборка мест управления из постов, строгий подбор
      механизма по роли и серии, печатный блок для документов. Грузится ПОСЛЕ lightingGroups
      (использует его тексты пробелов) и до estimate/installSheet, которые его результат печатают. -->
-<script src="js/lightingPlan.js?v=20261215.5"></script>
+<script src="js/lightingPlan.js?v=20261217.1"></script>
 <!-- Чистый модуль (ни DOM, ни state): раскрой расчёта групп света ПО КОМНАТАМ и слияние обратно
      в один план. Грузится ПОСЛЕ lightingGroups/lightingPlan (использует их plan и форму мест) и
      до app.js, который через него считает projectLighting. -->
@@ -1018,7 +1018,7 @@
 <!-- Конвертация HEIC/HEIF (айфон, мессенджеры) в JPEG — ОДНО место на план и бланк КП (§7.1).
      Декодер vendor/heic-to подключается лениво, только когда реально пришёл HEIC. -->
 <script src="js/heicImport.js?v=20261025.1"></script>
-<script src="js/floorDocs.js?v=20261215.5"></script>
+<script src="js/floorDocs.js?v=20261217.1"></script>
 <script src="js/offerPdf.js?v=20261215.2"></script>
 <script src="js/installSheet.js?v=20261215.2"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>

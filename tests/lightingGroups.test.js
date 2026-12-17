@@ -949,12 +949,16 @@ test("звонковые кнопки: незаконченная проходн
   assert.equal(bell.places[0].missingReason, GAPS.CROSS_LONELY, "у bell — тот же пробел, что у relay");
 });
 
-test("звонковые кнопки: дубль проходного номера в одном посту — ошибка, как у реле", () => {
+test("звонковые кнопки и реле: две разные клавиши одного поста с общим № проходной дают две кнопки", () => {
   const dup = i => ({ postId: "p1", postNumber: 1, keyIndex: i, series: EIKON, group: "Свет", crossNo: "7" });
   const relay = plan({ scheme: "relay", places: [dup(0), dup(1)] }, deps);
   const bell = plan({ scheme: "bell", places: [dup(0), dup(1)] }, deps);
-  assert.ok(relay.places.every(p => p.missingReason === GAPS.CROSS_DUP_IN_POST));
-  assert.ok(bell.places.every(p => p.missingReason === GAPS.CROSS_DUP_IN_POST), "bell = relay");
+  assert.equal(relay.groups[0].placeCount, 2);
+  assert.equal(bell.groups[0].placeCount, 2);
+  assert.deepEqual(relay.places.map(p => p.code), ["20008.0", "20008.0"]);
+  assert.deepEqual(bell.places.map(p => p.code), ["20008.0", "20008.0"]);
+  assert.equal(relay.relayTotal, 1, "у реле на 2 кнопки — 1 реле");
+  assert.equal(bell.relayTotal, 0, "у звонковых кнопок — 0 реле");
 });
 
 test("звонковые кнопки: раскладка кнопок не зависит от порядка входа", () => {
@@ -1657,7 +1661,7 @@ test("PROJECT_GAPS: «схема не описана» — не пробел п�
      что свод отбрасывал: один пробел, два разных документа, две трактовки. */
   /* Проходные пробелы (нет пары у номера; один номер на двух клавишах поста) тоже про недозаполненный
      замысел, а не про поставку: заказать нечего, человек не достроил связь. */
-  assert.deepEqual(LG.PROJECT_GAPS, [GAPS.SCHEME_NOT_READY, GAPS.SCHEME_UNKNOWN, GAPS.CROSS_DUP_IN_POST, GAPS.CROSS_LONELY, GAPS.CROSS_MIXED_SCHEMES]);
+  assert.deepEqual(LG.PROJECT_GAPS, [GAPS.SCHEME_NOT_READY, GAPS.SCHEME_UNKNOWN, GAPS.CROSS_DUP_IN_POST, GAPS.CROSS_LONELY, GAPS.CROSS_MIXED_SCHEMES, GAPS.DIMMER_MULTIPLE]);
   LG.PROJECT_GAPS.forEach(reason => {
     assert.equal(LG.isProjectGap(reason), true, reason);
     assert.equal(LG.isSupplyGap(reason), false, reason);

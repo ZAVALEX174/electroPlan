@@ -347,3 +347,60 @@ test("6. EPFloorDocs.filterLighting в схеме relay с одноимённы�
   assert.equal(floor2Light.plan.relayTotal, 1, "Этаж 2 с обычной клавишей должен получить relayTotal === 1");
   assert.equal(floor2Light.plan.relays.length, 1);
 });
+
+/* ---------- 7. Конфликт нескольких ведущих диммеров в одной группе света ---------- */
+
+test("7. Два ведущих 30135.B + клавиша 31000.B с общим № x: изделия и цена сохраняются, есть предупреждение DIMMER_MULTIPLE", () => {
+  const dimmer = cat.byCode("30135.B");
+  const key = cat.byCode("31000.B");
+  const btn = cat.byCode("30008");
+  const frame = cat.products.find(p => p.kind === "frame" && (p.series || []).includes("Linea") && p.modules === 2)
+    || cat.product(203100);
+  assert.ok(dimmer && key && btn && frame);
+
+  const posts = [
+    { id: "p-1", roomId: "r-1", number: 1, frameId: frame.id, wallType: "solid",
+      mechanismIds: [dimmer.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] },
+    { id: "p-2", roomId: "r-1", number: 2, frameId: frame.id, wallType: "solid",
+      mechanismIds: [dimmer.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] },
+    { id: "p-3", roomId: "r-1", number: 3, frameId: frame.id, wallType: "solid",
+      mechanismIds: [key.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] }
+  ];
+
+  const light = cat.calcLighting(posts, "classic");
+  const lightingOf = cat.lightingOf(light);
+
+  /* Явно размещённые изделия и кнопка сохраняются, реле не начисляется. */
+  assert.equal(lightingOf(posts[0])[0].kind, "dimmer");
+  assert.equal(lightingOf(posts[0])[0].missing, false);
+  assert.equal(lightingOf(posts[1])[0].kind, "dimmer");
+  assert.equal(lightingOf(posts[1])[0].missing, false);
+  assert.equal(lightingOf(posts[2])[0].code, "30008");
+  assert.equal(lightingOf(posts[2])[0].missing, false);
+  assert.equal(light.plan.relayTotal, 0, "импульсное реле не начисляется");
+
+  /* В gaps есть предупреждение конфликта нескольких ведущих диммеров. */
+  const multiGap = light.plan.gaps.find(g => g.kind === LG.GAPS.DIMMER_MULTIPLE);
+  assert.ok(multiGap, "должно быть предупреждение DIMMER_MULTIPLE");
+  assert.equal(multiGap.places.length, 2, "в предупреждении отмечены оба ведущих диммера");
+  assert.equal(LG.isProjectGap(LG.GAPS.DIMMER_MULTIPLE), true, "это конфликт проекта, а не пробел поставки");
+
+  /* Смета: оба диммера + клавиша + кнопка 30008, без удвоения механизмов за диммерами. */
+  const est = EPEstimate.build({
+    posts, devices: [], settings: cat.settings,
+    product: cat.product, frameProduct: cat.frameProduct,
+    postComposition: cat.postComposition, postCost: cat.postCost,
+    lightingOf
+  });
+  const countCode = c => est.groups.reduce((s, g) => s + g.items.filter(it => it.code === c).reduce((a, it) => a + it.count * g.count, 0), 0);
+  assert.equal(countCode("30135.B"), 2, "в смете ровно два явно размещённых диммера");
+  assert.equal(countCode("30008"), 1, "в смете ровно одна кнопка 30008 за клавишей");
+
+  /* Блок «Группы света» (КП / лист монтажника / экран) печатает предупреждение. */
+  const html = LP.buildHtml(light.plan, { moneyShown: n => `${Number(n).toFixed(2)} €` });
+  assert.match(html, /несколько диммеров/i, "в документе напечатано предупреждение о нескольких диммерах");
+
+  /* Контроль: для ОДНОГО ведущего диммера предупреждения DIMMER_MULTIPLE нет. */
+  const singleLight = cat.calcLighting([posts[0], posts[2]], "classic");
+  assert.ok(!singleLight.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE), "для одного ведущего конфликта нет");
+});
