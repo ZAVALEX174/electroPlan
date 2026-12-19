@@ -27,7 +27,7 @@
    возвращает то, что app.js продолжает звать из document.onkeydown. Вызывается один раз из app.js. */
 function attach(ctx){
 const {
-  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
+  applySegmentWallToPosts,buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
 }=ctx;
 
 /* ---- Копирование и вставка постов (Б9). Владелец: «вставить те же посты в соседний номер — отели».
@@ -108,6 +108,8 @@ function pastePosts(){
     }
     if(swap.finishWarning)copy.finishWarning=swap.finishWarning;
     else delete copy.finishWarning;
+    copy.roomId=room?room.id:null;
+    if(typeof applySegmentWallToPosts==="function")applySegmentWallToPosts([copy],{silent:true});
     state.posts.push(copy);
     placed.push(copy);
     placedRooms.push(room);

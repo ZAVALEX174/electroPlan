@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="css/styles.css?v=20261219.1">
   <link rel="stylesheet" href="css/floors.css?v=20261214.3">
   <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
-  <link rel="stylesheet" href="css/block4.css?v=20261219.5">
+  <link rel="stylesheet" href="css/block4.css?v=20261219.9">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -19,6 +19,7 @@
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.8-2.5 2.2-2.5 3.8"/><circle cx="12" cy="17.2" r=".8" fill="currentColor"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14 6a4 4 0 0 0 5 5l-8 8a2 2 0 0 1-3-3l8-8a4 4 0 0 1-2-2z"/></symbol>
@@ -34,6 +35,7 @@
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M9 12V6a1.5 1.5 0 0 1 3 0v5M12 11V5a1.5 1.5 0 0 1 3 0v6M15 11V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1.5a5.5 5.5 0 0 1-4.8-2.8L4.2 14a1.5 1.5 0 0 1 2.4-1.8L9 14.5"/></symbol>
   <symbol id="i-layer" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
   <symbol id="i-ortho" viewBox="0 0 24 24"><path d="M5 4v15h15"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></symbol>
@@ -71,6 +73,7 @@
          подпись (.tb-label) скрывается, остаётся иконка — title/aria-label дублируют смысл. -->
     <div class="tb-group">
       <button class="tb-btn" id="kpDataBtn" type="button" title="Данные проекта и КП" aria-label="Данные проекта и КП"><svg class="i"><use href="#i-info"/></svg><span class="tb-label">Данные <span class="lbl-long">проекта и </span>КП</span></button>
+      <button class="tb-btn" id="userGuideBtn" type="button" title="Инструкция по работе с программой" aria-label="Инструкция"><svg class="i"><use href="#i-help"/></svg><span class="tb-label">Инструкция</span></button>
     </div>
 
     <!-- Имя проекта и № КП: серый текст справа. Текст строит EPTopbar.syncProjectName из docHeader
@@ -287,7 +290,8 @@
         <button class="icon-btn" id="zoomOut" type="button" title="Уменьшить" aria-label="Уменьшить"><svg class="i"><use href="#i-minus"/></svg></button>
         <button class="zoom-value" id="zoomReset" type="button" title="Сбросить масштаб к 100%"></button>
         <button class="icon-btn" id="zoomIn" type="button" title="Увеличить" aria-label="Увеличить"><svg class="i"><use href="#i-plus"/></svg></button>
-        <button class="icon-btn" id="zoomFit" type="button" title="Вписать в экран (F): пробел + перетаскивание или средняя кнопка — панорама, колесо — зум" aria-label="Вписать в экран (F)"><svg class="i"><use href="#i-fit"/></svg></button>
+        <button class="icon-btn" id="zoomFit" type="button" title="Вписать в экран (F)" aria-label="Вписать в экран (F)"><svg class="i"><use href="#i-fit"/></svg></button>
+        <button class="btn ghost small pan-tool-btn" id="panToolBtn" data-tool="pan" type="button" title="Перемещать поле левой кнопкой (H) · в любом режиме: ПКМ + тянуть, Пробел + ЛКМ или стрелки"><svg class="i"><use href="#i-hand"/></svg><span>Рука</span></button>
         <span class="vsep"></span>
         <!-- Переключатель подложки (iconка i-layer): показана → бледная → скрыта. Делает ТО ЖЕ, что
              клавиша B и кнопка «Подложка» в левой панели, — зовёт cyclePlanVisibility (одна логика, не
@@ -335,6 +339,7 @@
              у #canvas transform от pan/zoom, рамка должна держаться в экранных координатах. Показ —
              класс .drag-over на .canvas-scroll (вешает EPPlanDrop через app.js). -->
         <div class="canvas-dropzone" id="canvasDropzone" aria-hidden="true"><span>Отпустите, чтобы загрузить план</span></div>
+        <div class="canvas-nav-hint" aria-hidden="true">Поле: ПКМ + тянуть · «Рука» (H) · Пробел · Стрелки · Колесо — зум · F — вписать</div>
       </div>
 
       <section class="post-compare-tray" id="postCompareTray" aria-label="Сравнение постов" hidden></section>
@@ -802,6 +807,7 @@
         <small class="hint-line">Свои наборы (до 3) сохраняются в браузере и доступны в любом проекте. Кнопка «↻» перезаписывает набор текущим составом. Активный набор подсвечен.</small>
         <label><input type="checkbox" id="offer-articles" data-offer-key="articles">Печатать артикулы во всех разделах КП</label>
         <label><input type="checkbox" id="offer-prices" data-offer-key="prices">Печатать цены и итоги</label>
+        <label><input type="checkbox" id="offer-supplier-by-collection" checked>Группировать сводную спецификацию по коллекциям</label>
         <div id="offerOptionsFields"></div>
         <small class="hint-line">Сохраняется в проекте. Выбранные столбцы и разделы лист монтажника не меняют — лист монтажника настраивается в своём окне. Наименование в спецификации остаётся всегда; раскладка без выбранных столбцов не печатается. Коды на исходном плане, фотографиях и в тексте, введённом вручную, не редактируются.</small>
       </details>
@@ -889,10 +895,14 @@
       <div class="offer-presets offer-presets-custom" id="installSheetCustomPresets"></div>
       <small class="hint-line">Свои наборы (до 3) сохраняются в браузере и доступны в любом проекте. Кнопка «↻» перезаписывает набор текущими галочками. Активный набор подсвечен.</small>
       <div id="installSheetOptionsFields"></div>
+      <div id="installSheetSupplierByCollectionWrap" style="margin-top:6px">
+        <label><input type="checkbox" id="installSheetSupplierByCollection" checked>Группировать сводную спецификацию по коллекциям</label>
+      </div>
       <div id="installSheetPlanLayoutField" style="margin-top:8px">
         <label class="field">План на A4
           <select id="installSheetPlanLayout">
             <option value="0">Только общий вид</option>
+            <option value="rooms">Общий вид и по комнатам</option>
             <option value="2">Общий вид и 2 фрагмента</option>
             <option value="4">Общий вид и 4 фрагмента</option>
           </select>
@@ -913,6 +923,38 @@
     </div>
     <div class="modal-footer">
       <button class="btn primary" id="installSheetWindowOpen" type="button">Открыть лист</button>
+    </div>
+  </div>
+</div>
+
+<!-- Окно «Инструкция пользователя» (EPUserGuide): выпадающий список тем, поиск, аккордеоны,
+     отдельная вкладка для печати. Закрывается крестиком, кнопкой, фоном или Esc. -->
+<div class="modal-backdrop" id="userGuideModal" role="dialog" aria-modal="true" aria-labelledby="userGuideTitle">
+  <div class="modal user-guide-modal">
+    <div class="modal-header">
+      <div><span class="eyebrow">Справка · ElectroPlan Pro</span><h2 id="userGuideTitle">Инструкция по работе с проектом</h2></div>
+      <button class="modal-close" id="userGuideClose" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <div class="ug-toolbar">
+      <label class="ug-topic-field">
+        <span>Тема инструкции</span>
+        <select id="userGuideTopicSelect" aria-label="Тема инструкции"></select>
+      </label>
+      <label class="ug-search-field">
+        <span>Поиск</span>
+        <input id="userGuideSearch" type="search" autocomplete="off" placeholder="Например: проходная, ГКЛ, поворот, Excel…">
+      </label>
+    </div>
+    <div class="ug-body" id="userGuideBody"></div>
+    <div class="modal-footer ug-footer">
+      <div class="ug-nav-btns">
+        <button class="btn ghost small" id="userGuidePrevBtn" type="button">← Предыдущая</button>
+        <button class="btn ghost small" id="userGuideNextBtn" type="button">Следующая →</button>
+      </div>
+      <div class="ug-action-btns">
+        <button class="btn ghost small" id="userGuidePopoutBtn" type="button" title="Открыть полную инструкцию в отдельной вкладке браузера">В новой вкладке</button>
+        <button class="btn primary" id="userGuideCloseBtn" type="button">Закрыть</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1014,7 +1056,7 @@
 <!-- Окно выбора состава листа монтажника (К11-3в): модалка #installSheetWindowModal — галочки, готовые
      наборы и свои слоты. Своя у листа, не общая с КП. Грузится ДО app.js, который поднимает её
      EPInstallSheetWindow.create(...) и даёт открывалку кнопкам «Лист монтажника» (шапка и окно поста). -->
-<script src="js/installSheetWindow.js?v=20261215.2"></script>
+<script src="js/installSheetWindow.js?v=20261219.2"></script>
 <script src="js/docRequisites.js?v=20261106.1"></script>
 <script src="js/estimate.js?v=20261215.4"></script>
 <!-- Блок денежных итогов + оговорка о неполноте — ОДНА вёрстка на КП и экспликацию (§7.1, владелец 05.11
@@ -1031,9 +1073,10 @@
 <script src="js/heicImport.js?v=20261025.1"></script>
 <script src="js/floorDocs.js?v=20261219.2"></script>
 <script src="js/offerPdf.js?v=20261215.2"></script>
-<script src="js/installSheet.js?v=20261215.2"></script>
+<script src="js/installSheet.js?v=20261219.1"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
-<script src="js/supplierSpec.js?v=20261024.2"></script>
+<script src="js/supplierByCollection.js?v=20261219.1"></script>
+<script src="js/supplierSpec.js?v=20261219.1"></script>
 <script src="js/packRound.js?v=20261022.1"></script>
 <!-- Добор до целых упаковок (К6б): чистый модуль (ни DOM, ни state) — единая карта «артикул → упаковка»
      (buildPackMap), экспортируемый codeKey и сборка строк добора как групп сметы (topUpGroups). Грузится
@@ -1049,8 +1092,9 @@
 <script src="js/planUnderlay.js?v=20261213.4"></script>
 <script src="js/installSymbols.js?v=20261213.1"></script>
 <script src="js/installSymbolLayout.js?v=20261213.1"></script>
-<script src="js/planLabels.js?v=20261219.2"></script>
-<script src="js/installPlan.js?v=20261215.2"></script>
+<script src="js/planLabels.js?v=20261219.3"></script>
+<script src="js/installPlan.js?v=20261219.1"></script>
+<script src="js/installRoomPlan.js?v=20261219.1"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
@@ -1068,7 +1112,8 @@
      помещение. Чистый модуль (ни DOM, ни state, ни каталога) — список/операции над вариантами и
      правило размещения. Грузится до app.js, который в частях 3–4 добавит селектор и размещение. -->
 <script src="js/roomVariants.js?v=20261031.1"></script>
-<script src="js/roomWalls.js?v=20261018.1"></script>
+<script src="js/wallSegments.js?v=20261219.1"></script>
+<script src="js/roomWalls.js?v=20261219.1"></script>
 <script src="js/roomVariantsUi.js?v=20261108.1"></script>
 <script src="js/roomCarry.js?v=20261024.1"></script>
 <script src="js/roomAssign.js?v=20260831.1"></script>
@@ -1106,21 +1151,21 @@
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
 <script src="js/roomLineSync.js?v=20261214.1"></script>
 <script src="js/floorScope.js?v=20261214.1"></script>
-<script src="js/rooms.js?v=20261214.1"></script>
+<script src="js/rooms.js?v=20261219.2"></script>
 <!-- Сборка и открытие документов (КП, лист монтажника): оркестраторы generateCommercialOffer,
      installSheetForProject, buildPostSheet и соседи. Вынесены из app.js (И1, кусок 3). Грузится ДО
      app.js, который поднимает их EPDocs.attach(ctx) до окна поста (тому нужны buildPostSheet/openInstallSheet). -->
-<script src="js/docs.js?v=20261215.4"></script>
+<script src="js/docs.js?v=20261219.2"></script>
 <!-- Ввод на холсте (клики, перенос объектов, панорама, зум колесом): trackDrag, makeDraggable,
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
      makeDraggable и placePendingAtEvent). -->
-<script src="js/canvasInput.js?v=20261219.4"></script>
+<script src="js/canvasInput.js?v=20261219.6"></script>
 <!-- Распознавание и разметка помещений: инструмент «Разметка» (линии, магниты, сборка помещений
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
      EPRoomDetect.attach(ctx) ДО EPCanvasInput.attach (тот берёт из него addRoomLinePoint). -->
-<script src="js/roomDetect.js?v=20261214.1"></script>
+<script src="js/roomDetect.js?v=20261219.1"></script>
 <script src="js/history.js?v=20261213.3"></script>
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
@@ -1130,7 +1175,7 @@
      ответ «буфер не пуст?». Вынесено из app.js (Б9, И2). Грузится ДО app.js, который зовёт
      EPPostCopyUi.attach(ctx) ПОСЛЕ EPCanvasInput.attach (оттуда приходит canvasPointer). -->
 <script src="js/notices.js?v=20261018.1"></script>
-<script src="js/postCopyUi.js?v=20261219.4"></script>
+<script src="js/postCopyUi.js?v=20261219.5"></script>
 <script src="js/projectFile.js?v=20261215.1"></script>
 <script src="js/projectCatalog.js?v=20261115.1"></script>
 <!-- Окно «Данные проекта и КП» (#kpSetupModal): открыть/закрыть, авто-открытие на чистом старте
@@ -1160,7 +1205,7 @@
 <script src="js/canvasBar.js?v=20261030.1"></script>
 <!-- Левая панель (Редизайн, часть 4): сворачиваемые секции (память в EPPrefs), статус/автосворачивание
      «Исходного плана», горячие клавиши инструментов V/W/L/R/E. До app.js, который зовёт EPLeftPanel.attach(ctx). -->
-<script src="js/leftPanel.js?v=20261030.2"></script>
+<script src="js/leftPanel.js?v=20261219.1"></script>
 <script src="js/workspacePanels.js?v=20261206.3"></script>
 <script src="js/lightingGroupEdits.js?v=20261215.5"></script>
 <script src="js/floorLighting.js?v=20261214.1"></script>
@@ -1173,6 +1218,7 @@
 <script src="js/floors.js?v=20261214.2"></script>
 <script src="js/postLibrary.js?v=20261219.3"></script>
 <script src="js/postCompare.js?v=20261219.4"></script>
-<script src="js/app.js?v=20261219.6"></script>
+<script src="js/userGuide.js?v=20261219.1"></script>
+<script src="js/app.js?v=20261219.11"></script>
 </body>
 </html>

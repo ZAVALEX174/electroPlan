@@ -406,7 +406,9 @@ function setTool(tool){
   document.querySelectorAll("[data-tool]").forEach(b=>b.classList.toggle("active",b.dataset.tool===tool));
   canvas.classList.toggle("measuring",tool==="scale");
   canvas.classList.toggle("drawing",tool==="roomline");
-  drawWalls();drawRoomLines();renderRooms();renderScaleRuler();updateStatus();
+  canvasScroll.classList.toggle("pan-ready",tool==="pan");
+  drawWalls();drawRoomLines();renderRooms();renderScaleRuler();
+  updateStatus(tool==="pan"?"Режим «Рука»: тяните поле левой кнопкой · ПКМ двигает поле в любом режиме · V или Esc — выход":undefined);
   if(tool==="roomline")updateStatus("Разметка: клик — точка · Shift — временно инвертировать ортогональность · клик по первой точке замыкает контур · Backspace — отмена точки");
   if(tool==="vertex"){
     const room=state.selected?.kind==="room"?state.rooms.find(r=>r.id===state.selected.id):null;
@@ -1286,6 +1288,9 @@ function applySelectionClasses(){
     /* editing (правка вершин) ставит renderRooms — его не трогаем, только selected */
     if(!pg.classList.contains("editing"))pg.classList.toggle("selected",isSel("room",pg.dataset.roomId));
   });
+  if(rsvg)rsvg.querySelectorAll(".room-edge-hit").forEach(el=>{
+    el.classList.toggle("is-active",isSel("room",el.dataset.roomId));
+  });
   drawWalls();   /* прежняя выделенная стена должна погаснуть; иконки/подписи не трогаются */
 }
 /* Тихий переход в инструмент «select» на время захвата объекта: меняет состояние и
@@ -1324,6 +1329,7 @@ function moveSelectedBy(dx,dy){
     const node=findEntityNode(sel.kind,sel.id);if(node){node.style.left=obj.x+"px";node.style.top=obj.y+"px"}
     updateObjectRoom(obj);
     if(sel.kind==="post"&&(obj.roomId??null)!==beforeRoom&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange([obj]);
+    if(sel.kind==="post"&&typeof applySegmentWallToPosts==="function")applySegmentWallToPosts([obj]);
     renderRooms();renderProperties();renderSummary();scheduleSave();
     return true;
   }
@@ -1353,6 +1359,7 @@ function moveSelectedBy(dx,dy){
     refreshAfterRoomAssignments(renderRooms);
     const changed=moved.filter(p=>(p.roomId??null)!==beforeRooms.get(p.id));
     if(changed.length&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange(changed);
+    if(moved.length&&typeof applySegmentWallToPosts==="function"&&applySegmentWallToPosts(moved).length){renderProperties();renderSummary()}
     scheduleSave();
     return true;
   }
@@ -1624,9 +1631,14 @@ function renderProperties(){
     const wobj=entity;
     $("propsStatus").textContent="Стена";
     const len=wobj?Math.round(Math.hypot(wobj.b.x-wobj.a.x,wobj.b.y-wobj.a.y)):0;
+    const wallTypeHtml=(typeof EPWallSegments!=="undefined"&&EPWallSegments)?EPWallSegments.wallSegmentTypeHtml(wobj):"";
     props.innerHTML=`<label>Тип<input value="${wobj?.auto?"Стена (автообрисовка)":"Стена (вручную)"}" disabled></label>
     <label>Длина на холсте<input value="${len} px" disabled></label>
+    ${wallTypeHtml}
     <div class="property-actions"><button class="btn ghost" id="removeSelected">Удалить линию</button></div>`;
+    if(wallTypeHtml&&wobj){
+      props.querySelectorAll("[data-wall-seg]").forEach(btn=>btn.onclick=()=>setWallSegmentType(wobj,btn.dataset.wallSeg||null));
+    }
     $("removeSelected").onclick=()=>removeWall(id);
   }else{
     const r=entity;
@@ -1771,6 +1783,7 @@ function renderProperties(){
     <small class="prop-hint prop-scheme-source${ownScheme?" own":""}">${ownScheme?"Своя схема комнаты":`Унаследована от проекта: ${esc(projSchemeItem?projSchemeItem.label:projScheme)}`}</small>
     ${curSchemeItem&&curSchemeItem.note?`<small class="prop-hint prop-scheme-note">${esc(curSchemeItem.note)}</small>`:""}
     ${EPRoomWalls.wallKindsFieldHtml(r)}
+    ${(typeof EPWallSegments!=="undefined"&&EPWallSegments)?EPWallSegments.roomEdgesFieldHtml(r,esc):""}
     ${facingBlockHtml}`;
     mountedRoomId=r.id;   /* этим полям принадлежит комната r — flushRoomDraft коммитит именно в неё */
     /* Владелец подтвердил автосохранение 03.09: кнопки «Сохранить изменения» больше нет.
@@ -1854,6 +1867,11 @@ function renderProperties(){
       renderAll();renderProperties();renderSummary();persistProject();
     };
     EPRoomWalls.bindRoomFields(r,{$,persistProject});   /* К4в: привязка чекбоксов отметок стен — в модуле (разметка вставлена выше) */
+    if(typeof EPWallSegments!=="undefined"&&EPWallSegments){
+      props.querySelectorAll("[data-room-edge]").forEach(selEl=>{
+        selEl.onchange=()=>setRoomEdgeWall(r,Number(selEl.dataset.roomEdge),selEl.value||null);
+      });
+    }
     EPRoomVariantsUi.bindTabs(r,{$,renderProperties,persistProject});   /* К8а: вкладки вариантов, «+ вариант», «Удалить вариант» — в модуле (разметка вставлена выше) */
   }
 }
@@ -2668,6 +2686,7 @@ function addPending(x,y,opts){
      (второй клик + dblclick по этому новому посту) откатил её и открыл старый. */
   if(overPostIcon!=null)_lastIconPlacement={newId:created.id,overId:overPostIcon,t:Date.now()};
   updateObjectRoom(created);
+  const segHits=typeof applySegmentWallToPosts==="function"?applySegmentWallToPosts([created],{silent:true}):[];
   const room=state.rooms.find(r=>r.id===created.roomId);
   /* Toast обязан судить тем же правилом, что метка на плане и счётчик: без единой
      комнаты null-room — нормальное исходное состояние, а не предупреждение на каждый
@@ -2683,9 +2702,96 @@ function addPending(x,y,opts){
     if(typeof warnFinishMismatch==="function")warnFinishMismatch([created]);
     else toast(created.finishWarning.summary||"Требует внимания");
   }
-  if(room)toast(`Объект добавлен в комнату «${room.name}»`);
+  if(segHits.length){
+    const wWord=EPWallSegments.WALL_LABEL[segHits[0].wallType]||segHits[0].wallType;
+    toast(room?`Пост № ${created.number} в «${room.name}»: стена ${wWord}`:`Пост № ${created.number}: стена ${wWord}`);
+  }else if(room)toast(`Объект добавлен в комнату «${room.name}»`);
   else if(outside)toast("Объект размещён вне комнаты");
   if(created.roomId!=null&&typeof warnWallMismatch==="function")warnWallMismatch([created]);   /* К4в: пост в комнату с чужой стеной → предупреждение (только пост; typeof-гейт — для поведенческого стенда) */
+}
+/* ---- Блок 4.4: автоподхват типа стены от размеченных участков контура и отдельных стен ---- */
+function applySegmentWallToPosts(postsList,opts){
+  if(typeof EPWallSegments==="undefined"||!EPWallSegments)return [];
+  const list=Array.isArray(postsList)?postsList:[];
+  if(!list.length)return [];
+  const walls=[...(state.walls||[]),...(state.autoWalls||[])];
+  const changed=[];
+  list.forEach(p=>{
+    if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+    const room=(state.rooms||[]).find(r=>r.id===p.roomId)||null;
+    const hit=EPWallSegments.detectSegmentWall({x:p.x+12,y:p.y+12},room,walls,{floorId:p.floorId});
+    if(!hit)return;
+    const cur=EPPosts.postWallType(p,"solid");
+    if(cur!==hit.wallType){
+      p.wallType=hit.wallType;
+      changed.push({post:p,wallType:hit.wallType,hit});
+    }
+  });
+  if(changed.length&&!(opts&&opts.silent)){
+    if(changed.length===1){
+      const c=changed[0];
+      const wWord=EPWallSegments.WALL_LABEL[c.wallType]||c.wallType;
+      toast(`Пост № ${c.post.number}: стена ${wWord} (по участку стены)`);
+    }else{
+      toast(`Обновлён тип стены по участкам: постов ${changed.length}`);
+    }
+  }
+  return changed;
+}
+function notifyPostsNearWallSegment(a,b,targetWall,opts){
+  if(typeof EPWallSegments==="undefined"||!EPWallSegments||!targetWall||!notices)return;
+  const o=opts||{};
+  const near=EPWallSegments.postsNearSegment(state.posts||[],a,b,{
+    roomId:o.roomId,floorId:o.floorId,targetWall,
+    postWallType:p=>EPPosts.postWallType(p,"solid")
+  });
+  if(!near.length)return;
+  const postIds=near.map(p=>p.id);
+  const wWord=EPRoomWalls.WALL_WORD[targetWall]||targetWall;
+  const nums=near.map(p=>"№ "+p.number).join(", ");
+  const text=`У отмеченной стены (${wWord}) ${near.length>1?"стоят посты "+nums:"стоит пост "+nums} с другим типом стены`;
+  const kind="segWall:"+(o.noticeKey||"wall");
+  const live=()=>postIds.map(id=>(state.posts||[]).find(p=>String(p.id)===String(id)))
+    .filter(p=>p&&EPPosts.postWallType(p,"solid")!==targetWall);
+  const pruneWhen=()=>live().length===0;
+  notices.show(kind,text,pruneWhen,{
+    label:`Перевести ${near.length>1?"посты ("+near.length+")":"пост"} на ${wWord}`,
+    onClick:()=>{
+      const cur=live();
+      if(!cur.length)return;
+      EPRoomWalls.applyWall(cur,targetWall);
+      renderAll();renderSummary();renderProperties();persistProject();
+      toast(`Переведено на ${wWord}: ${cur.length}`);
+    }
+  });
+}
+function setRoomEdgeWall(room,edgeIndex,type){
+  if(!room||typeof EPWallSegments==="undefined"||!EPWallSegments)return;
+  const next=EPWallSegments.setEdgeWall(room,edgeIndex,type);
+  renderRooms();renderProperties();persistProject();
+  const label=EPWallSegments.edgeLabel(room,edgeIndex);
+  const word=next?(EPWallSegments.WALL_LABEL[next]||next):"как у комнаты";
+  toast(`${room.name||"Комната"} · ${label}: ${word}`);
+  if(next&&Array.isArray(room.polygon)&&room.polygon.length>=3){
+    const a=room.polygon[edgeIndex],b=room.polygon[(edgeIndex+1)%room.polygon.length];
+    notifyPostsNearWallSegment(a,b,next,{roomId:room.id,floorId:room.floorId,noticeKey:room.id+":"+edgeIndex});
+  }
+}
+function toggleRoomEdgeWall(room,edgeIndex){
+  if(!room||typeof EPWallSegments==="undefined"||!EPWallSegments)return;
+  const cur=EPWallSegments.getEdgeWall(room,edgeIndex);
+  setRoomEdgeWall(room,edgeIndex,EPWallSegments.cycleEdgeWall(cur));
+}
+function setWallSegmentType(wall,type){
+  if(!wall||typeof EPWallSegments==="undefined"||!EPWallSegments)return;
+  const wt=EPWallSegments.validWallType(type);
+  if(wt)wall.wallType=wt; else delete wall.wallType;
+  drawWalls();renderProperties();persistProject();
+  const word=wt?(EPWallSegments.WALL_LABEL[wt]||wt):"не задан";
+  toast(`Тип стены участка: ${word}`);
+  if(wt&&wall.a&&wall.b){
+    notifyPostsNearWallSegment(wall.a,wall.b,wt,{floorId:wall.floorId,noticeKey:"w:"+wall.id});
+  }
 }
 /* ---- Блок 4.3: адаптация отделки при переносе, пересчёте комнаты и уведомление «Требует внимания» ---- */
 function finishAdaptDeps(){
@@ -2860,11 +2966,24 @@ function drawWalls(){
     }
     const l=document.createElementNS("http://www.w3.org/2000/svg","line");
     l.setAttribute("x1",w.a.x);l.setAttribute("y1",w.a.y);l.setAttribute("x2",w.b.x);l.setAttribute("y2",w.b.y);
-    l.setAttribute("stroke",sel?"#bf3f4e":(auto?"#1872ad":"#102a43"));
+    const wt=typeof EPWallSegments!=="undefined"&&EPWallSegments?EPWallSegments.validWallType(w.wallType):null;
+    const stroke=sel?"#bf3f4e":(wt==="hollow"?"#d97706":(wt==="solid"?"#1d4ed8":(auto?"#1872ad":"#102a43")));
+    l.setAttribute("stroke",stroke);
     l.setAttribute("stroke-width",sel?"6":(auto?"3":"5"));
-    l.setAttribute("stroke-linecap","round");if(auto&&!sel)l.classList.add("auto-wall");
+    l.setAttribute("stroke-linecap","round");
+    if(wt==="hollow")l.setAttribute("stroke-dasharray","10 5");
+    if(auto&&!sel)l.classList.add("auto-wall");
     l.style.pointerEvents="none";
     svg.appendChild(l);
+    if(wt&&Math.hypot(w.b.x-w.a.x,w.b.y-w.a.y)>=28){
+      const tag=document.createElementNS("http://www.w3.org/2000/svg","text");
+      tag.setAttribute("x",(w.a.x+w.b.x)/2);tag.setAttribute("y",(w.a.y+w.b.y)/2-6);
+      tag.setAttribute("text-anchor","middle");
+      tag.setAttribute("class","room-edge-tag is-"+wt);
+      tag.style.pointerEvents="none";
+      tag.textContent=EPWallSegments.WALL_LABEL[wt]||wt;
+      svg.appendChild(tag);
+    }
   };
   state.autoWalls.forEach(appendLine);
   state.walls.forEach(appendLine);
@@ -3755,6 +3874,11 @@ function syncOfferOptions(){
     input.disabled=(group!=="sections"&&!o.sections[group])||(key==="article"&&!o.articles)
       ||(["price","sum","itemPrices"].includes(key)&&!o.prices);
   }));
+  const supCol=$("offer-supplier-by-collection");
+  if(supCol){
+    supCol.checked=typeof EPPrefs!=="undefined"&&EPPrefs.get("supplierSpecByCollection",true)!==false;
+    supCol.disabled=!o.sections.supplier;
+  }
   highlightActiveOfferPreset();   /* после любого изменения — подсветить набор, совпадающий с текущим */
 }
 /* Свои наборы столбцов — ПРИВЫЧКА ЧЕЛОВЕКА (как вид отделки), поэтому хранятся в EPPrefs (ep_prefs),
@@ -3805,6 +3929,12 @@ function saveCustomOfferPreset(index){
   renderCustomOfferPresets();
 }
 function applyOfferOption(input){
+  if(input&&input.id==="offer-supplier-by-collection"){
+    EPPrefs.set("supplierSpecByCollection",!!input.checked);
+    const sheetCb=$("installSheetSupplierByCollection");
+    if(sheetCb)sheetCb.checked=!!input.checked;
+    return;
+  }
   const {offerGroup:group,offerKey:key}=input.dataset;
   const o=EPOfferOptions.normalize(EP_DATA.settings.offerOptions);
   if(group&&EPOfferOptions.fields[group]?.some(([k])=>k===key))o[group][key]=input.checked;
@@ -4572,7 +4702,7 @@ document.onkeydown=e=>{
   /* Отмена/возврат плана (Б4, ч.А). Решение по нажатию — чистый EPHistory.hotkeyAction: он сам
      пропускает текстовые поля (там Ctrl+Z — браузерная отмена ввода), разбирает Ctrl/⌘+Z/Y/Shift+Z и
      молчит при открытой модалке. Модалки, при которых не работаем, — те же пять окон, что и везде. */
-  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal","floorDialog","offerFloorsModal"]
+  const anyModalOpen=["postModal","framePickerModal","scaleModal","pdfPageModal","wallScopeModal","projectConfirmModal","kpSetupModal","priceCheckModal","installSheetWindowModal","lightingGroupsEditorModal","floorDialog","offerFloorsModal","userGuideModal"]
     .some(id=>{const m=$(id);return m&&m.classList.contains("open")});
   const histAction=EPHistory.hotkeyAction(e,{modalOpen:anyModalOpen});
   if(histAction){e.preventDefault();histAction==="undo"?undoPlan():redoPlan();return}
@@ -4617,6 +4747,7 @@ document.onkeydown=e=>{
     /* Окно «Прайс по шаблону» (EPPriceCheckUi) — самостоятельное: Esc = «Закрыть», просто скрываем.
        Отчёт — только показ, промисов за кнопками нет; const инициализирован к моменту нажатия клавиши. */
     if($("priceCheckModal").classList.contains("open")){closePriceCheck();return}
+    if($("userGuideModal")&&$("userGuideModal").classList.contains("open")){userGuide.close();return}
     /* Окно состава листа монтажника (EPInstallSheetWindow, К11-3в) — самостоятельное: Esc закрывает
        без печати. Галочки уже записаны по ходу (writeOptions→scheduleSave), промисов за кнопками нет. */
     if($("installSheetWindowModal").classList.contains("open")){installSheetWin().close();return}
@@ -4672,10 +4803,21 @@ document.onkeydown=e=>{
     if(!tryDeleteSelectedVertex())deleteSelectedEntity();
   }
   /* Клавиатура для выделенного объекта (PLAN 4): Enter — конструктор поста, стрелки —
-     сдвиг на шаг сетки (Shift — на 1px). Только вне ввода и при закрытом конструкторе. */
-  if(!typing&&state.selected&&!inBuilder){
-    if(e.key==="Enter"&&state.selected.kind==="post"){e.preventDefault();openPostBuilder({placedId:state.selected.id});return}
-    if(moveSelectedByKey(e)){e.preventDefault();return}
+     сдвиг на шаг сетки (Shift — на 1px). Если ничего не выделено — стрелки двигают само поле. */
+  if(!typing&&!inBuilder){
+    if(state.selected){
+      if(e.key==="Enter"&&state.selected.kind==="post"){e.preventDefault();openPostBuilder({placedId:state.selected.id});return}
+      if(moveSelectedByKey(e)){e.preventDefault();return}
+    }else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^Arrow(Left|Right|Up|Down)$/.test(e.key)){
+      e.preventDefault();
+      const step=e.shiftKey?200:80;
+      if(e.key==="ArrowLeft")state.panX+=step;
+      else if(e.key==="ArrowRight")state.panX-=step;
+      else if(e.key==="ArrowUp")state.panY+=step;
+      else if(e.key==="ArrowDown")state.panY-=step;
+      applyView();scheduleSave();
+      return;
+    }
   }
   /* Backspace во время рисования разметки — снять последнюю точку (Esc — выход из режима) */
   if(e.key==="Backspace"&&state.tool==="roomline"&&!typing&&!inBuilder&&state.roomLinePoints.length){e.preventDefault();removeLastRoomLinePoint()}
@@ -4845,7 +4987,7 @@ const {warnWallMismatch}=EPRoomWalls.attach({state,notices,EPPosts,renderAll,ren
    на момент этого вызова ещё не инициализирован; makeDraggable зовёт его лишь при переносе (finishDrag),
    когда const уже готов, поэтому стрелка вычисляет ссылку в момент вызова, а не сборки ctx (TDZ нет). */
 const {makeDraggable,placePendingAtEvent,onSpaceKeydown,canvasPointer}=EPCanvasInput.attach({
-  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
+  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySegmentWallToPosts,applySelectionClasses,applyView,beginGesture,
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms:()=>renderRooms(),renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,
@@ -4868,7 +5010,7 @@ const {frameForRoomPlacement}=EPPostVariant.attach({
    моменту уже объявлены. Возвращённые copyPosts/pastePosts/copyBufferFilled зовёт document.onkeydown выше:
    он — отложенный обработчик, на момент его присваивания эти const ещё в TDZ, но вызывается он уже после. */
 const {copyPosts,pastePosts,copyBufferFilled}=EPPostCopyUi.attach({
-  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
+  applySegmentWallToPosts,buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
 });
 
 /* Слой комнат (таблички, контуры, правка вершин) вынесен в js/rooms.js (И1, кусок 2). Поднимаем его
@@ -4879,7 +5021,7 @@ const {copyPosts,pastePosts,copyBufferFilled}=EPPostCopyUi.attach({
    updateRoomLabelText (flushRoomDraft). Правку вершин attach держит внутри — её зовёт только renderRooms. */
 const {renderRooms,relabelContourRooms,updateRoomLabelText,tryDeleteSelectedVertex}=EPRooms.attach({
   drawRoomLines,
-  $,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,persistProject,placePendingAtEvent,
+  $,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,onRoomEdgeClick:toggleRoomEdgeWall,persistProject,placePendingAtEvent,
   refreshAfterRoomAssignments,removeEntity,roomAreaM2,roomDisplayArea,roomLabelPoint,roomNamePoint,
   selectEntity,state,toast,updateStatus
 });
@@ -4908,6 +5050,7 @@ const {close:closeKpSetup,maybeOpenOnLoad:maybeOpenKpSetup}=EPProjectSetup.attac
    (#priceTemplateBtn), «Скачать шаблон» и «Проверить файл» (чтение .xls через SheetJS — внутри модуля);
    возвращает close для Esc-диспетчера выше. Каталог/проект модуль не трогает — он их не знает. */
 const {close:closePriceCheck}=EPPriceCheckUi.attach({$,esc,openBtnId:"priceTemplateBtn"});
+const userGuide=typeof EPUserGuide!=="undefined"?EPUserGuide.attach({$,esc,EPPrefs,toast}):{open(){},close(){},isOpen(){return false}};
 
 /* Галка «рассчитать кратно упаковке» (К6, EPPackMultiple.attach). Поднимаем здесь, внизу: к этому
    моменту определены EP_DATA и scheduleSave (нет TDZ), а restoreProject (выше) зовёт возвращённую

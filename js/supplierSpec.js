@@ -143,6 +143,30 @@ function packRoundApi() {
   return null;
 }
 
+/* Группировка по коллекциям (Блок 5.2) — ленивый доступ к чистому модулю EPSupplierByCollection. */
+function byCollectionApi() {
+  if (typeof window !== "undefined" && window.EPSupplierByCollection) return window.EPSupplierByCollection;
+  if (typeof require !== "undefined") {
+    try { return require("./supplierByCollection.js"); } catch (_) { return null; }
+  }
+  return null;
+}
+
+function mergeSeries(existing, incoming) {
+  const toArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
+  const out = Array.isArray(existing) ? existing.slice() : [];
+  const seen = new Set(out.map(s => String(s).trim().toLowerCase()));
+  for (const raw of toArr(incoming)) {
+    const s = String(raw == null ? "" : raw).trim();
+    if (!s) continue;
+    const low = s.toLowerCase();
+    if (seen.has(low)) continue;
+    seen.add(low);
+    out.push(s);
+  }
+  return out;
+}
+
 /* Свод проекта по артикулам. Возвращает уже отсортированные строки и итоги — вёрстка
    (buildHtml) числа не считает, поэтому правила количеств проверяются тестом напрямую. */
 function collect(spec) {
@@ -167,8 +191,11 @@ function collect(spec) {
     let row = byKey.get(key);
     if (!row) {
       row = { kind, code: code || null, name, unit: text(src.unit).trim() || "шт.", count: 0, assumed: false };
+      if (src.series !== undefined) row.series = mergeSeries([], src.series);
       byKey.set(key, row);
       order.push(row);
+    } else if (src.series !== undefined) {
+      row.series = mergeSeries(row.series, src.series);
     }
     row.count += n;
     /* Достаточно ОДНОГО неподтверждённого вхождения, чтобы пометить строку: суппорт
@@ -321,26 +348,16 @@ function buildHtml(spec, deps) {
      съехал бы или оставил пустую клетку. */
   const bodyCols = (showArticles ? 5 : 4) + (roundOn ? 1 : 0);
 
-  let n = 0, prevKind = null;
-  const body = data.rows.map(r => {
-    /* break-after:avoid на строке-подзаголовке: на длинном своде (несколько страниц) движок
-       иначе спокойно оставляет «Монтажные коробки» последней строкой листа, а сами коробки
-       уносит на следующий — набирающий на складе видит заголовок без позиций. Дублируем
-       правило на <td>: Chrome применяет разрывы к ячейке надёжнее, чем к <tr>. */
-    const avoid = "break-after:avoid;page-break-after:avoid";
-    const head = (showGroups && r.kind !== prevKind)
-      ? `<tr style="${avoid}"><td colspan="${bodyCols}" style="${cell};text-align:left;background:#f0f7ff;color:#185d96;font-weight:bold;font-size:11px;`
-        + `${avoid};-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(KIND_LABEL[r.kind] || KIND_LABEL.other)}</td></tr>`
-      : "";
-    prevKind = r.kind;
+  const avoid = "break-after:avoid;page-break-after:avoid";
+  let n = 0;
+  const renderItemRow = r => {
     n += 1;
     /* Артикул моноширинным — как в остальных документах: так его сверяют глазами со счётом
        поставщика. Нет артикула — вместо него честная фраза, а не прочерк. */
     const code = r.code
       ? `<span style="font-family:'Courier New',monospace">${esc(r.code)}</span>${r.assumed ? esc(ASSUMED_MARK) : ""}`
       : `<span style="color:#a3552a">${esc(NO_CODE_TEXT)}</span>`;
-    return head
-      + `<tr><td style="${cell};text-align:left;width:34px;color:#687f94">${n}</td>`
+    return `<tr><td style="${cell};text-align:left;width:34px;color:#687f94">${n}</td>`
       + `<td style="${cell};text-align:left">${esc(itemText(r.name, r.code))}${!showArticles ? (r.assumed ? esc(ASSUMED_MARK) : !r.code ? ` · ${esc(NO_CODE_TEXT)}` : "") : ""}</td>`
       + (showArticles ? `<td style="${cell};text-align:left">${code}</td>` : "")
       + `<td style="${cell};text-align:right;font-weight:bold;width:64px">${shownCount(r)}</td>`
@@ -349,7 +366,44 @@ function buildHtml(spec, deps) {
          в Excel. Числа каталожные, экранировать нечего — в ячейку идёт только число или "". */
       + (roundOn ? `<td style="${cell};text-align:right;width:72px">${packOf(r) != null ? packOf(r) : ""}</td>` : "")
       + `</tr>`;
-  }).join("");
+  };
+  const renderKindHead = kind =>
+    `<tr style="${avoid}"><td colspan="${bodyCols}" style="${cell};text-align:left;background:#f0f7ff;color:#185d96;font-weight:bold;font-size:11px;`
+    + `${avoid};-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(KIND_LABEL[kind] || KIND_LABEL.other)}</td></tr>`;
+
+  /* Блок 5.2: группировка по коллекциям (включается флагом deps.groupByCollection или spec.groupByCollection;
+     по умолчанию выключена для обратной совместимости прямых вызовов). Единый collect() уже свёл
+     каждый артикул в одну строку, поэтому totalNames/totalUnits/packMultiple не расходятся. */
+  const wantCollections = !!(deps?.groupByCollection || s.groupByCollection);
+  const colApi = wantCollections ? byCollectionApi() : null;
+  const colGroups = (colApi && colApi.groupRows) ? colApi.groupRows(data.rows, shownCount) : null;
+  const useCollections = !!(colGroups && colGroups.length && colGroups.some(g => !g.universal));
+
+  let body;
+  if (useCollections) {
+    body = colGroups.map(cg => {
+      const colTitle = cg.universal ? cg.label : `Коллекция: ${cg.label}`;
+      const colMeta = `${cg.totalNames} наим. · ${cg.totalUnits} шт.`;
+      const colHead = `<tr class="supplier-collection-row" style="${avoid}"><td colspan="${bodyCols}" style="${cell};text-align:left;background:#dceeff;color:#124877;font-weight:bold;font-size:12px;`
+        + `${avoid};-webkit-print-color-adjust:exact;print-color-adjust:exact">${esc(colTitle)} `
+        + `<span style="font-weight:normal;font-size:11px;color:#3d5b78">(${esc(colMeta)})</span></td></tr>`;
+      const groupKinds = [...new Set(cg.rows.map(r => r.kind))];
+      const showSubKinds = groupKinds.length > 1;
+      let prevK = null;
+      return colHead + cg.rows.map(r => {
+        const kh = (showSubKinds && r.kind !== prevK) ? renderKindHead(r.kind) : "";
+        prevK = r.kind;
+        return kh + renderItemRow(r);
+      }).join("");
+    }).join("");
+  } else {
+    let prevKind = null;
+    body = data.rows.map(r => {
+      const head = (showGroups && r.kind !== prevKind) ? renderKindHead(r.kind) : "";
+      prevKind = r.kind;
+      return head + renderItemRow(r);
+    }).join("");
+  }
 
   /* Итог как в накладной заказчика («Всего наименований N»), плюс общее количество штук:
      по нему на складе сверяют объём набора. */

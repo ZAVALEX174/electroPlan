@@ -217,7 +217,9 @@ function layout(spec) {
          app.js (EPLightingByRoom.partitionNorm от roomId). Старый spec без поля комнаты не должен
          падать и обязан вести себя как раньше — тогда у всех постов ключ один (""), и разбиение
          вырождается в единственную корзину. */
-      return { number: label, x: fin(o.x), y: fin(o.y), groups, room: o.room == null ? "" : String(o.room) };
+      const pt = { number: label, x: fin(o.x), y: fin(o.y), groups, room: o.room == null ? "" : String(o.room) };
+      if (o.roomId !== undefined) pt.roomId = o.roomId == null ? null : String(o.roomId);
+      return pt;
     })
     .filter(p => isFinite(p.x) && isFinite(p.y));
 
@@ -236,7 +238,9 @@ function layout(spec) {
       const lx = fin(o.x), ly = fin(o.y);
       const label = (isFinite(lx) && isFinite(ly)) ? { x: lx, y: ly }
         : (polygon ? meanPoint(polygon) : null);
-      return { name: o.name == null ? "" : String(o.name), polygon, label };
+      const roomObj = { name: o.name == null ? "" : String(o.name), polygon, label };
+      if (o.id !== undefined) roomObj.id = o.id == null ? null : String(o.id);
+      return roomObj;
     })
     .filter(r => r.polygon || r.label);
 
@@ -320,13 +324,21 @@ function layout(spec) {
     image: img ? { left: px(img.offX - x0), top: py(img.offY - y0), width: px(img.dispW), height: py(img.dispH) } : null,
     /* groups у бирки — печатные имена групп поста (подпись под кружком); линии между постами
        отданы отдельно (groupLines): подпись висит у бирки, а линия живёт в общем SVG кадра. */
-    badges: pts.map(p => ({ number: p.number, left: px(p.x - x0), top: py(p.y - y0), groups: p.groups.map(g => g.label) })),
+    badges: pts.map(p => {
+      const b = { number: p.number, left: px(p.x - x0), top: py(p.y - y0), groups: p.groups.map(g => g.label) };
+      if (p.roomId !== undefined) b.roomId = p.roomId;
+      return b;
+    }),
     groupLines,
-    rooms: rooms.map(r => ({
-      name: r.name,
-      polygon: r.polygon ? r.polygon.map(pt => ({ left: px(pt.x - x0), top: py(pt.y - y0) })) : null,
-      label: r.label ? { left: px(r.label.x - x0), top: py(r.label.y - y0) } : null
-    }))
+    rooms: rooms.map(r => {
+      const rm = {
+        name: r.name,
+        polygon: r.polygon ? r.polygon.map(pt => ({ left: px(pt.x - x0), top: py(pt.y - y0) })) : null,
+        label: r.label ? { left: px(r.label.x - x0), top: py(r.label.y - y0) } : null
+      };
+      if (r.id !== undefined) rm.id = r.id;
+      return rm;
+    })
   };
 }
 
@@ -444,7 +456,7 @@ function buildHtml(spec, deps, preparedLayout) {
      передаёт, поэтому её план печатается как прежде (page-break-after:always под тестом). */
   const breakAfter = s.flowNext ? "" : ";break-after:page;page-break-after:always";
   return `<section style="margin:0 0 16px;break-inside:avoid;page-break-inside:avoid${breakAfter}">`
-    + `<h2 style="font-size:16px;color:#185d96;margin:0 0 10px">${esc(title)}</h2>`
+    + (s.hideTitle ? "" : `<h2 style="font-size:16px;color:#185d96;margin:0 0 10px">${esc(title)}</h2>`)
     + `<div style="width:${f(L.widthMm)}mm;max-width:100%;margin:0 auto">`
     + `<div style="position:relative;height:0;padding-top:${f(L.aspectPct)}%">`
     + `<div style="position:absolute;inset:0;border:1px solid #d8e6f2;border-radius:8px;background:#fff;`

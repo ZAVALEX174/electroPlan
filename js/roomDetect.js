@@ -130,6 +130,14 @@ function carryUserRoomFields(oldAutoRooms,newRooms,scope=null){
        массив и объекты вариантов со старой/памятью. Отсутствие в переносе (==null) поля не создаёт —
        доп.вариантов у комнаты нет, читается как «одна отделка = один вариант». */
     if(t.moreVariants!=null)room.moreVariants=t.moreVariants.map(v=>Object.assign({},v));
+    /* Блок 4.4: перенос отметок отдельных стен контура (room.edgeWalls) по геометрии рёбер. */
+    if(t.fromId&&typeof EPWallSegments!=="undefined"&&EPWallSegments){
+      const src=(oldRooms||[]).find(o=>o.id===t.fromId);
+      if(src&&src.edgeWalls&&src.polygon&&room.polygon){
+        const remapped=EPWallSegments.remapEdgeWallsByGeometry(src.polygon,src.edgeWalls,room.polygon);
+        if(remapped)room.edgeWalls=remapped;
+      }
+    }
   });
 }
 function loadOpenCv(){

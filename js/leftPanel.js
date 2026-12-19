@@ -43,7 +43,7 @@ function shouldAutoCollapse(prev, cur) {
 /* Физическая клавиша (e.code, чтобы работало и в русской раскладке — как B) → инструмент. Те же
    значения data-tool, что у кнопок: L — разметка (roomline), R — комната (room), E — правка комнат
    (vertex). Нет в карте → "" (клавиша не наша). */
-const TOOL_BY_CODE = { KeyV: "select", KeyW: "wall", KeyL: "roomline", KeyR: "room", KeyE: "vertex" };
+const TOOL_BY_CODE = { KeyV: "select", KeyW: "wall", KeyL: "roomline", KeyR: "room", KeyE: "vertex", KeyH: "pan" };
 function toolForCode(code) {
   return Object.prototype.hasOwnProperty.call(TOOL_BY_CODE, code) ? TOOL_BY_CODE[code] : "";
 }

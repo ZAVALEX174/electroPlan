@@ -163,7 +163,10 @@ function planLabelsSpec(floorSpec){
   const scopePosts=byFloor?(floorSpec.posts||[]):state.posts;
   const scopeRooms=byFloor?(floorSpec.rooms||[]):state.rooms;
   if(!scopePosts.length&&!scopeRooms.length)return null;
-  let linkedPosts=postsForGroupLinks();
+  let linkedPosts=postsForGroupLinks().map((lp,idx)=>{
+    const sp=state.posts[idx];
+    return sp?Object.assign({},lp,{roomId:sp.roomId!=null?String(sp.roomId):null}):lp;
+  });
   if(byFloor){
     const postIds=new Set(scopePosts.map(p=>p.id));
     linkedPosts=linkedPosts.filter((_,idx)=>state.posts[idx]&&postIds.has(state.posts[idx].id));
@@ -180,9 +183,9 @@ function planLabelsSpec(floorSpec){
         /* В10: имя в документе центрируется прямо по точке (translate −50%), поэтому берём roomNamePoint —
            точку визуального центрирования: у прежних комнат = центроид (как было), у переставленных = полюс. */
         const c=roomNamePoint(r.polygon);
-        return {name:r.name,polygon:r.polygon,x:c.x,y:c.y};
+        return {id:r.id,name:r.name,polygon:r.polygon,x:c.x,y:c.y};
       }
-      return {name:r.name,x:r.seedX!=null?r.seedX:r.x+55,y:r.seedY!=null?r.seedY:r.y+18};
+      return {id:r.id,name:r.name,x:r.seedX!=null?r.seedX:r.x+55,y:r.seedY!=null?r.seedY:r.y+18};
     }),
     /* угол поворота ВСЕГО плана (Б3, ч.2б): на холсте worldAngle вращает весь вид #canvas, значит
        в КП и листе монтажника план обязан выйти повёрнутым так же. Поворот запекает в координаты
@@ -275,7 +278,14 @@ function supplierSpecData(light,postsOverride,devicesOverride){
      здесь поле работает на extras. Перевод вокабуляра прайса («socket_box» → коробки) —
      не наш: его отдаёт EPSupplierSpec.kindFromCatalog, чтобы список групп жил в одном
      месте с их порядком и подписями. */
-  const item=p=>p?{code:p.code,name:p.name,unit:p.unit,kind:EPSupplierSpec.kindFromCatalog(p.kind)}:null;
+  const seriesOf=p=>{
+    if(!p)return [];
+    if(typeof EPCatalog!=="undefined"&&EPCatalog&&typeof EPCatalog.productSeries==="function"){
+      return EPCatalog.productSeries(p);
+    }
+    return Array.isArray(p.series)?p.series:(p.series?[p.series]:[]);
+  };
+  const item=p=>p?{code:p.code,name:p.name,unit:p.unit,kind:EPSupplierSpec.kindFromCatalog(p.kind),series:seriesOf(p)}:null;
   const sourcePosts=Array.isArray(postsOverride)?postsOverride:state.posts;
   const sourceDevices=Array.isArray(devicesOverride)?devicesOverride:state.devices;
   return {
@@ -301,16 +311,16 @@ function supplierSpecData(light,postsOverride,devicesOverride){
       const lightItems=EPEstimate.separateLighting(rows)
         .filter(r=>!r.missing||EPLightingGroups.isSupplyGap(r.missingReason))
         .map(r=>r.missing
-          ?{code:"",name:`Механизм группы «${r.groupLabel||"—"}» не подобран`,kind:"mechanism"}
-          :{code:r.code,name:r.name,unit:r.product&&r.product.unit,kind:"mechanism"});
+          ?{code:"",name:`Механизм группы «${r.groupLabel||"—"}» не подобран`,kind:"mechanism",series:[]}
+          :{code:r.code,name:r.name,unit:r.product&&r.product.unit,kind:"mechanism",series:seriesOf(r.product)});
       /* Термодатчики терморегуляторов (К5а, решение владельца 21.10 — раздел «Механизмы и клавиши»):
          по объекту на подобранный датчик (kind mechanism → группа свода «Механизмы и клавиши»), плюс
          пробел подбора строкой БЕЗ артикула — как «суппорт не подобран». Числа из того же
          postComposition.sensors, что цена и смета; второй копии подбора нет. Нет датчиков / нет поля
          sensors (старый рукотворный состав) → ни одной строки, свод как раньше. */
       const sensorItems=(comp.sensors?comp.sensors.items:[])
-        .map(u=>({code:u.sensor.code,name:u.sensor.name,unit:u.sensor.unit,kind:"mechanism"}))
-        .concat((comp.sensors?comp.sensors.gaps:[]).map(()=>({code:"",name:"Термодатчик не подобран",kind:"mechanism"})));
+        .map(u=>({code:u.sensor.code,name:u.sensor.name,unit:u.sensor.unit,kind:"mechanism",series:seriesOf(u.sensor)}))
+        .concat((comp.sensors?comp.sensors.gaps:[]).map(()=>({code:"",name:"Термодатчик не подобран",kind:"mechanism",series:[]})));
       return {
         mechanisms:effIds.map(id=>item(product(id))||{code:"",name:`Механизм не найден (арт. ${id})`}).concat(lightItems).concat(sensorItems),
         frame:frameInfo.unset?null:(frameInfo.frame
@@ -331,7 +341,7 @@ function supplierSpecData(light,postsOverride,devicesOverride){
            не заводим. Выключена/не подобрана → items пуст, gaps пуст → свод как раньше.
            comp без поля backlight (старый рукотворный состав вне приложения) — как отсутствие
            подсветки, тот же защитный приём, что в смете (estimate.js): свод не падает. */
-        backlight:(comp.backlight?comp.backlight.items:[]).map(u=>({code:u.accessory.code,name:u.accessory.name,unit:u.accessory.unit})),
+        backlight:(comp.backlight?comp.backlight.items:[]).map(u=>({code:u.accessory.code,name:u.accessory.name,unit:u.accessory.unit,series:seriesOf(u.accessory)})),
         backlightGaps:comp.backlight?comp.backlight.gaps.length:0
       };
     }),
@@ -357,11 +367,17 @@ function supplierSpecData(light,postsOverride,devicesOverride){
    не трогаем. Лист монтажника зовёт без packMultiple → свод «по факту» при любой галке. */
 function supplierSpecHtml(opts,light,options,packMultiple,scope){
   const spec=scope?supplierSpecData(light,scope.posts,scope.devices):supplierSpecData(light);
+  const groupByCollection=(opts&&opts.groupByCollection!==undefined)
+    ?!!opts.groupByCollection
+    :(typeof EPPrefs!=="undefined"&&EPPrefs&&typeof EPPrefs.get==="function"
+      ?EPPrefs.get("supplierSpecByCollection",true)!==false
+      :false);
   return EPSupplierSpec.buildHtml(Object.assign(spec,opts||{}),{esc,
     showArticles:options?.articles!==false,
     itemText:(name,code)=>options?.articles===false?EPOfferOptions.itemText(name,false,code):name,
     packMultiple:!!packMultiple,
-    packs:packMultiple?EPPackTopUp.buildPackMap(state.products):null});
+    packs:packMultiple?EPPackTopUp.buildPackMap(state.products):null,
+    groupByCollection});
 }
 
 /* Детали поста для взрыв-схемы листа монтажника (EPExplodedView). Собираем ИЗ УЖЕ ПОСЧИТАННОГО:
@@ -627,6 +643,7 @@ function buildPostSheet(post,light,options,showSymbols){
   return {
     number:post.number,
     room:room?room.name:"",
+    roomId:post.roomId!=null?post.roomId:null,
     standardLabel:STANDARD_LABEL[comp.standard]||comp.standard,
     frameName:frameInfo.displayName,
     frameCode:frameInfo.code,
@@ -720,26 +737,65 @@ function installSheetForProject(planFragments,symbolMode,floorIds){
      погасить деньги в блоке «Группы света»: галочка «Цены» (options.prices) идёт в lightingHtml, а не
      печатается всегда (прежде блок печатал суммы при любых настройках — дефект, docs/К11-разведка.md). */
   const options=installSheetOptions();
+  const byRoomMode=planFragments==="rooms"&&typeof EPInstallRoomPlan!=="undefined";
   const showSymbols=options.plan && (symbolMode==="plan" || symbolMode==="table");
-  let cards;
+  let cards=[];
+  const floorRoomGroups=[];
   if(multiFloor){
-    cards=[];
     scope.floors.forEach(f=>{
       const flScope=EPFloorDocs.filterScope(state,[f.id]);
-      const ordered=postsByRooms(flScope.posts,flScope.rooms).flatMap(g=>g.posts);
-      ordered.forEach(p=>{
-        const card=buildPostSheet(p,light,options,showSymbols);
-        card.floorName=f.name;
-        cards.push(card);
-      });
+      const groups=postsByRooms(flScope.posts,flScope.rooms)
+        .filter(g=>g.posts.length>0)
+        .map(g=>({
+          room:g.room,
+          posts:g.posts.map(p=>{
+            const card=buildPostSheet(p,light,options,showSymbols);
+            card.floorName=f.name;
+            cards.push(card);
+            return card;
+          })
+        }));
+      floorRoomGroups.push({floor:f,flScope,groups});
     });
   }else{
-    const ordered=postsByRooms(state.posts,state.rooms).flatMap(g=>g.posts);
-    cards=ordered.map(p=>buildPostSheet(p,light,options,showSymbols));
+    const groups=postsByRooms(state.posts,state.rooms)
+      .filter(g=>g.posts.length>0)
+      .map(g=>({
+        room:g.room,
+        posts:g.posts.map(p=>{
+          const card=buildPostSheet(p,light,options,showSymbols);
+          cards.push(card);
+          return card;
+        })
+      }));
+    floorRoomGroups.push({floor:null,flScope:null,groups});
   }
   const symbols=showSymbols ? EPInstallSymbolLayout.create(cards,symbolMode,esc) : null;
   let plan="";
-  if(options.plan){
+  let roomSections=null;
+  if(byRoomMode){
+    roomSections=[];
+    if(multiFloor){
+      plan=floorRoomGroups.map(({floor:f,flScope,groups})=>{
+        const idx=state.floors.findIndex(fl=>fl.id===f.id);
+        const spec=options.plan?planLabelsSpec({floor:f,index:idx,posts:flScope.posts,rooms:flScope.rooms}):null;
+        const built=EPInstallRoomPlan.buildFloor({
+          spec,groups,floorName:f.name,includePlan:!!options.plan,
+          renderer:EPPlanLabels,cropper:EPInstallPlan,deps:{esc,drawSymbols:symbols?.draw}
+        });
+        roomSections.push(...built.sections);
+        return built.overviewHtml;
+      }).join("");
+    }else{
+      const spec=options.plan?planLabelsSpec():null;
+      const built=EPInstallRoomPlan.buildFloor({
+        spec,groups:floorRoomGroups[0].groups,floorName:"",includePlan:!!options.plan,
+        renderer:EPPlanLabels,cropper:EPInstallPlan,deps:{esc,drawSymbols:symbols?.draw}
+      });
+      plan=built.overviewHtml;
+      roomSections=built.sections;
+    }
+  }else if(options.plan){
     if(multiFloor){
       plan=scope.floors.map(f=>{
         const idx=state.floors.findIndex(fl=>fl.id===f.id);
@@ -761,7 +817,7 @@ function installSheetForProject(planFragments,symbolMode,floorIds){
   const subtitle=multiFloor&&!scope.allSelected
     ?`Помодульная раскладка постов (${scope.floors.map(f=>f.name).join(", ")})`
     :"Помодульная раскладка постов по проекту";
-  openInstallSheet({posts:cards,subtitle,
+  openInstallSheet({posts:cards,roomSections,subtitle,
     options,
     interFloorLinksHtml,
     /* Свод по группам света — после карточек постов: какие механизмы подставил расчёт,

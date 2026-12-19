@@ -34,7 +34,7 @@
    правку вершин, возвращает то, что app.js продолжает звать по имени. Вызывается один раз из app.js. */
 function attach(ctx){
 const {
-  drawRoomLines,$,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,persistProject,placePendingAtEvent,
+  drawRoomLines,$,SVG_NS,beginGesture,canvas,clientToWorld,endGesture,esc,formatArea,getObjectsInRoom,makeDraggable,onRoomEdgeClick,persistProject,placePendingAtEvent,
   refreshAfterRoomAssignments,removeEntity,roomAreaM2,roomDisplayArea,roomLabelPoint,roomNamePoint,
   selectEntity,state,toast,updateStatus
 }=ctx;
@@ -74,6 +74,7 @@ function renderRooms(){
       pg.setAttribute("class","room-poly"+(editing?" editing":sel?" selected":""));
       pg.dataset.roomId=r.id;
       svg.appendChild(pg);
+      if(typeof renderRoomEdgeWalls==="function")renderRoomEdgeWalls(svg,r,sel);
       if(editing)renderVertexHandles(svg,r);
     }
     const count=getObjectsInRoom(r.id).length;
@@ -107,6 +108,58 @@ function renderRooms(){
       pg.setAttribute("fill","url(#roomOverlapHatch)");
       svg.appendChild(pg);
     });
+  }
+}
+/* Блок 4.4: отображение отмеченных участков стен контура комнаты (ГКЛ / Бетон) и кликабельные
+   хит-линии вдоль сторон выделенной комнаты для переключения типа стены в 1 клик. */
+function renderRoomEdgeWalls(svg,room,sel){
+  if(typeof EPWallSegments==="undefined"||!EPWallSegments)return;
+  const poly=room&&room.polygon;
+  if(!Array.isArray(poly)||poly.length<3)return;
+  const n=poly.length;
+  const interactive=state.tool==="select"&&typeof onRoomEdgeClick==="function";
+  for(let i=0;i<n;i++){
+    const a=poly[i],b=poly[(i+1)%n];
+    if(!a||!b)continue;
+    const wt=EPWallSegments.getEdgeWall(room,i);
+    if(wt){
+      const line=document.createElementNS(SVG_NS,"line");
+      line.setAttribute("x1",a.x);line.setAttribute("y1",a.y);
+      line.setAttribute("x2",b.x);line.setAttribute("y2",b.y);
+      line.setAttribute("class","room-edge-line is-"+wt);
+      line.style.pointerEvents="none";
+      svg.appendChild(line);
+      const len=Math.hypot(b.x-a.x,b.y-a.y);
+      if(len>=28){
+        const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+        const tag=document.createElementNS(SVG_NS,"text");
+        tag.setAttribute("x",mx);tag.setAttribute("y",my-4);
+        tag.setAttribute("text-anchor","middle");
+        tag.setAttribute("class","room-edge-tag is-"+wt);
+        tag.style.pointerEvents="none";
+        tag.textContent=EPWallSegments.WALL_LABEL[wt]||wt;
+        svg.appendChild(tag);
+      }
+    }
+    if(interactive){
+      const hit=document.createElementNS(SVG_NS,"line");
+      hit.setAttribute("x1",a.x);hit.setAttribute("y1",a.y);
+      hit.setAttribute("x2",b.x);hit.setAttribute("y2",b.y);
+      hit.setAttribute("stroke","transparent");
+      hit.setAttribute("stroke-width","14");
+      hit.setAttribute("class","room-edge-hit"+(sel?" is-active":""));
+      hit.dataset.roomId=room.id;
+      hit.dataset.roomEdgeHit=room.id+":"+i;
+      const curLabel=wt?(EPWallSegments.WALL_LABEL[wt]||wt):"по умолчанию";
+      svgTitle(hit,`${EPWallSegments.edgeLabel(room,i)}: ${curLabel} · клик — переключить (ГКЛ / Бетон / как у комнаты)`);
+      hit.onclick=e=>{
+        if(state.pending)return;
+        if(!(state.selected?.kind==="room"&&state.selected.id===room.id))return;
+        e.stopPropagation();
+        onRoomEdgeClick(room,i);
+      };
+      svg.appendChild(hit);
+    }
   }
 }
 /* Ч.4 блока: расчёт наложений и текст красной строки — одно место для renderRooms и updateRoomLabelText,
@@ -228,7 +281,13 @@ function commitLineEdit(room,next){
   next.rooms.forEach((r,i)=>{
     const original=state.rooms[i];
     if(original.polygon===r.polygon)return;
+    const prevPoly=original.polygon;
     original.polygon=r.polygon;
+    if(original.edgeWalls&&typeof EPWallSegments!=="undefined"&&EPWallSegments){
+      const remapped=EPWallSegments.remapEdgeWallsByGeometry(prevPoly,original.edgeWalls,r.polygon);
+      if(remapped)original.edgeWalls=remapped;
+      else delete original.edgeWalls;
+    }
     markRoomEdited(original);
     if(original!==room)changed.push(original);
   });
@@ -270,7 +329,13 @@ function deleteVertex(room,index){
     const bad=EPRoomOverlap.overlapGrew(poly.filter((_,k)=>k!==index),g.polys,g.base,g.opts);
     if(bad>=0){toast(`Нельзя удалить: контур заедет в «${g.neighbors[bad].name}»`);return false}
   }
-  poly.splice(index,1);markRoomEdited(room);refreshRoomAfterEdit(room);
+  const oldLen=poly.length;
+  poly.splice(index,1);
+  if(room.edgeWalls&&typeof EPWallSegments!=="undefined"&&EPWallSegments){
+    const shifted=EPWallSegments.shiftEdgeWallsOnDelete(room.edgeWalls,index,oldLen);
+    if(shifted)room.edgeWalls=shifted; else delete room.edgeWalls;
+  }
+  markRoomEdited(room);refreshRoomAfterEdit(room);
   updateStatus(`Вершина удалена · осталось ${poly.length}`);
   return true;
 }
@@ -335,7 +400,12 @@ function renderVertexHandles(svg,room){
         after.splice(i+1,0,midPoint);
         if(!commitLineEdit(room,planLineEdit(room,after)))return;
       }else{
+        const oldLen=poly.length;
         poly.splice(i+1,0,midPoint);
+        if(room.edgeWalls&&typeof EPWallSegments!=="undefined"&&EPWallSegments){
+          const shifted=EPWallSegments.shiftEdgeWallsOnInsert(room.edgeWalls,i,oldLen);
+          if(shifted)room.edgeWalls=shifted; else delete room.edgeWalls;
+        }
         markRoomEdited(room);refreshRoomAfterEdit(room);
       }
       updateStatus(`Вершина добавлена · всего ${room.polygon.length}`);

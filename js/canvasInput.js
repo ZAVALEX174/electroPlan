@@ -51,7 +51,7 @@
    имени. Вызывается один раз из app.js — ДО EPRooms.attach (см. граблю 1). */
 function attach(ctx){
 const {
-  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
+  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySegmentWallToPosts,applySelectionClasses,applyView,beginGesture,
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms,renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,updateObjectRoom,
@@ -271,6 +271,10 @@ function makeDraggable(el,obj,kind){
          чья комната реально сменилась при переносе, и сохраняем всё одним шагом истории. */
       const changed=group.filter(m=>(m.obj.roomId??null)!==(m.beforeRoomId??null)).map(m=>m.obj);
       if(changed.length&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange(changed);
+      const movedPosts=group.filter(m=>m.kind==="post").map(m=>m.obj);
+      if(movedPosts.length&&typeof applySegmentWallToPosts==="function"&&applySegmentWallToPosts(movedPosts).length){
+        renderProperties();renderSummary();
+      }
       scheduleSave();
       if(changed.length&&typeof warnWallMismatch==="function")warnWallMismatch(changed);
       return;
@@ -280,6 +284,7 @@ function makeDraggable(el,obj,kind){
       const before=obj.roomId??null;
       const room=updateObjectRoom(obj);
       if(kind==="post"&&(obj.roomId??null)!==before&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange([obj]);
+      if(kind==="post"&&typeof applySegmentWallToPosts==="function")applySegmentWallToPosts([obj]);
       renderRooms();renderGroupLinks();renderProperties();renderSummary();
       updateStatus(room?`Объект прикреплён к комнате: ${room.name}`:"Объект находится вне назначенных комнат");
       /* К4в: одиночный перенос ПОСТА — предупреждение, только если комната сменилась (решение владельца 3). */
@@ -318,13 +323,13 @@ function placePendingAtEvent(e){
 }
 /* Готовность к панораме (курсор-подсказка «рука»): включаем, только пока не панорамируем уже. */
 function setPanReady(on){canvasScroll.classList.toggle("pan-ready",on&&!panning)}
-/* Завершение панорамы: снять «panning», вернуть подсказку при зажатом пробеле, сохранить вид. */
+/* Завершение панорамы: снять «panning», вернуть подсказку при зажатом пробеле или режиме «Рука», сохранить вид. */
 function endPan(e){
   if(!panning)return;
   panning=false;canvasScroll.classList.remove("panning");
-  if(spaceDown)canvasScroll.classList.add("pan-ready");
+  if(spaceDown||state.tool==="pan")canvasScroll.classList.add("pan-ready");
   try{canvasScroll.releasePointerCapture(e.pointerId)}catch(_){}
-  scheduleSave();   /* положение вида — часть проекта */
+  if(panMoved)scheduleSave();   /* положение вида — часть проекта (сохраняем, если реально двигали) */
 }
 /* Нажатие пробела приходит из глобального keydown-диспетчера app.js (там же !typing&&!inBuilder и
    preventDefault). Здесь — только переход в режим «рука»: писатель spaceDown живёт в этом файле. */
@@ -410,7 +415,7 @@ function applyRubberSelection(){
    rbSuppressClick снимает следующий pointerdown — ровно один клик гасится. Именованной функцией (не
    инлайном) — чтобы поведенческий стенд мог её вырезать и проверить. */
 function suppressSyntheticClick(e){
-  if(panMoved||spaceDown||rbSuppressClick){panMoved=false;e.stopPropagation();e.preventDefault()}
+  if(panMoved||spaceDown||state.tool==="pan"||rbSuppressClick){panMoved=false;e.stopPropagation();e.preventDefault()}
 }
 /* Геттер последней позиции курсора над окном холста — для вставки постов Ctrl+V (app.js зовёт через
    возврат attach). Функция, а не значение: lastPointer переназначается на каждом движении, геттер
@@ -432,6 +437,7 @@ function clearRubberClickSuppress(){rbSuppressClick=false}
    иконкам/табличкам/стенам гасят всплытие своим stopPropagation и сюда не доходят (выделение/перенос
    не ломаются); панель инструментов и кнопки зума — вне .canvas-scroll в DOM, их клик пост не ставит. */
 canvasScroll.onclick=e=>{
+  if(state.tool==="pan")return;
   const {x,y}=canvasEventPoint(e);
   if(state.pending)placePendingAtEvent(e);
   else if(state.tool==="scale"){addScalePoint(x,y);return}
@@ -476,11 +482,10 @@ canvasScroll.onclick=e=>{
   }
 };
 
-/* ---- Панорамирование: зажатый ПРОБЕЛ + перетаскивание ИЛИ средняя кнопка мыши.
-   Слушаем на окне вида в фазе ПЕРЕХВАТА — панорама должна перебивать инструменты и
-   объекты под курсором (иначе пробел+клик по иконке начал бы тащить иконку). pan —
-   в пикселях экрана 1:1 с мышью: двигаем сам вид, масштаб тут не делим. ---- */
-let spaceDown=false,panning=false,panLX=0,panLY=0,panMoved=false;
+/* ---- Панорамирование: режим «Рука» (H) + ЛКМ, зажатый ПРОБЕЛ + ЛКМ, правая кнопка мыши (ПКМ +
+   потянуть) в любом режиме ИЛИ средняя кнопка мыши. Слушаем на окне вида в фазе ПЕРЕХВАТА — панорама
+   перебивает инструменты и объекты под курсором. pan — в пикселях экрана 1:1 с мышью. ---- */
+let spaceDown=false,panning=false,panLX=0,panLY=0,panSX=0,panSY=0,panBtn=0,panMoved=false,panContextSuppress=false;
 /* ПОСЛЕДНЯЯ ПОЗИЦИЯ КУРСОРА над окном холста — единственное место хранения (его читает вставка постов
    Ctrl+V в app.js через возвращённый canvasPointer()). Живёт ЗДЕСЬ, потому что указательные события
    холста уже слушает этот модуль. overCanvas гасит pointerleave: увели курсор с плана → вставка идёт
@@ -489,21 +494,35 @@ let spaceDown=false,panning=false,panLX=0,panLY=0,panMoved=false;
 let lastPointer={clientX:0,clientY:0,overCanvas:false};
 canvasScroll.addEventListener("pointerdown",e=>{
   clearRubberClickSuppress();   /* новый жест: гашение клика от ПРЕДЫДУЩЕЙ рамки уже отработало, снимаем флаг */
-  if(!((spaceDown&&e.button===0)||e.button===1))return;   /* пробел+ЛКМ или средняя кнопка */
+  const leftPan=(spaceDown||state.tool==="pan")&&e.button===0;
+  const midOrRightPan=e.button===1||e.button===2;
+  if(!(leftPan||midOrRightPan))return;
   e.preventDefault();e.stopPropagation();
-  panning=true;panMoved=false;panLX=e.clientX;panLY=e.clientY;
-  canvasScroll.classList.remove("pan-ready");canvasScroll.classList.add("panning");
+  panning=true;panMoved=false;panBtn=e.button;panSX=panLX=e.clientX;panSY=panLY=e.clientY;
+  if(e.button!==2){
+    canvasScroll.classList.remove("pan-ready");canvasScroll.classList.add("panning");
+  }
   try{canvasScroll.setPointerCapture(e.pointerId)}catch(_){}
 },true);
 canvasScroll.addEventListener("pointermove",e=>{
   if(!panning)return;
   const dx=e.clientX-panLX,dy=e.clientY-panLY;
-  if(dx||dy)panMoved=true;
+  if(!panMoved&&panBtn===2){
+    if(Math.hypot(e.clientX-panSX,e.clientY-panSY)<3)return;
+    panMoved=true;panContextSuppress=true;
+    canvasScroll.classList.remove("pan-ready");canvasScroll.classList.add("panning");
+  }else if(dx||dy){
+    panMoved=true;
+  }
   panLX=e.clientX;panLY=e.clientY;
   state.panX+=dx;state.panY+=dy;applyView();
 },true);
 canvasScroll.addEventListener("pointerup",endPan,true);
 canvasScroll.addEventListener("pointercancel",endPan,true);
+/* После перетаскивания поля правой кнопкой гасим системное контекстное меню браузера. */
+canvasScroll.addEventListener("contextmenu",e=>{
+  if(panContextSuppress||panning){panContextSuppress=false;e.preventDefault()}
+});
 /* Трекер позиции курсора для вставки «под мышь» (Б9): слушаем во ВСПЛЫТИИ, без условий — обновляем на
    каждом движении, в т.ч. над иконками/табличками (pointermove от детей всплывает сюда). pointerleave не
    срабатывает при переходе на потомка — overCanvas держится true, пока курсор в пределах окна холста. */
@@ -526,17 +545,26 @@ canvasScroll.addEventListener("auxclick",e=>{if(e.button===1)e.preventDefault()}
    холста: выделение текста и перетаскивание в панелях вне холста не затрагиваются. */
 canvasScroll.addEventListener("dragstart",e=>e.preventDefault());
 
-/* ---- Зум КОЛЕСОМ К ПОЗИЦИИ КУРСОРА. passive:false — нужен preventDefault, иначе
-   прокрутится страница. Множитель экспоненциальный — плавно и симметрично вверх/вниз. */
+/* ---- Колесо мыши: обычное колесо — зум к позиции курсора; Shift + колесо — плавный сдвиг поля
+   влево/вправо; горизонтальное колесо/тачпад (deltaX) — сдвиг поля. ---- */
 canvasScroll.addEventListener("wheel",e=>{
   e.preventDefault();
+  if(e.shiftKey&&!e.ctrlKey&&!e.metaKey){
+    const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;
+    state.panX-=d;applyView();scheduleSave();
+    return;
+  }
+  if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&Math.abs(e.deltaX)>0&&!e.ctrlKey&&!e.metaKey){
+    state.panX-=e.deltaX;applyView();scheduleSave();
+    return;
+  }
   const r=canvasScroll.getBoundingClientRect();
   zoomBy(Math.exp(-e.deltaY*0.0015),{x:e.clientX-r.left,y:e.clientY-r.top});
 },{passive:false});
 
-/* отпускание пробела и потеря фокуса окна снимают режим «рука» (иначе он «залипнет») */
-document.addEventListener("keyup",e=>{if(e.code==="Space"){spaceDown=false;canvasScroll.classList.remove("pan-ready")}});
-window.addEventListener("blur",()=>{spaceDown=false;canvasScroll.classList.remove("pan-ready")});
+/* отпускание пробела и потеря фокуса окна снимают временный режим «рука» (если не выбран инструмент pan) */
+document.addEventListener("keyup",e=>{if(e.code==="Space"){spaceDown=false;if(state.tool!=="pan")canvasScroll.classList.remove("pan-ready")}});
+window.addEventListener("blur",()=>{spaceDown=false;panning=false;canvasScroll.classList.remove("panning");if(state.tool!=="pan")canvasScroll.classList.remove("pan-ready")});
 
 return {makeDraggable,placePendingAtEvent,onSpaceKeydown,canvasPointer};
 }

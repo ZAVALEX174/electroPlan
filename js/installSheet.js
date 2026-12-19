@@ -495,10 +495,24 @@ function buildHtml(data, deps) {
     </section>`;
   };
 
-  /* Один пост — печатаем как есть; проект целиком — группируем по помещениям (порядок
-     как пришёл; «Без помещения» для нераспределённых), лист на каждый пост. */
+  /* Один пост — печатаем как есть; покомнатный режим (Блок 5.1: data.roomSections) —
+     каждая комната со своей страницы с количеством постов, фрагментом плана комнаты и
+     карточками; иначе обычный проект целиком — группируем по помещениям подряд. */
   let body;
-  if (single) {
+  if (Array.isArray(data.roomSections) && data.roomSections.length) {
+    body = data.roomSections.map(sec => {
+      const list = Array.isArray(sec.posts) ? sec.posts : [];
+      const countBadge = sec.postCountText
+        ? ` <span class="room-post-count">${esc(sec.postCountText)}</span>`
+        : "";
+      const roomPlan = opt.plan && sec.planHtml ? `<div class="room-plan">${sec.planHtml}</div>` : "";
+      return `<div class="room-group room-page">`
+        + `<h2 class="room-heading">${esc(sec.title || sec.roomName || "Без помещения")}${countBadge}</h2>`
+        + roomPlan
+        + list.map(renderPost).join("")
+        + `</div>`;
+    }).join("");
+  } else if (single) {
     body = renderPost(posts[0]);
   } else {
     const groups = new Map();   /* Map сохраняет порядок первого появления помещения */
@@ -524,7 +538,10 @@ function buildHtml(data, deps) {
   .doc-head{display:flex;flex-wrap:wrap;gap:6px 18px;padding:10px 12px;background:#edf6ff;border-radius:10px;margin-bottom:18px;color:#33465a;font-size:11px}
   /* Заголовок комнаты держится со своей ПЕРВОЙ карточкой (break-after:avoid): прежде он мог остаться
      внизу страницы, а карточки комнаты уезжали на следующую. */
-  .room-heading{font-size:15px;color:#185d96;margin:12px 0 8px;padding-bottom:6px;border-bottom:2px solid #d8e6f2;break-after:avoid;page-break-after:avoid}
+  .room-heading{font-size:15px;color:#185d96;margin:12px 0 8px;padding-bottom:6px;border-bottom:2px solid #d8e6f2;break-after:avoid;page-break-after:avoid;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .room-post-count{font-size:12px;font-weight:normal;color:#687f94;white-space:nowrap}
+  .room-page{break-before:page;page-break-before:always}
+  .room-plan{margin:0 0 10px}
   /* Карточку НЕ держим целиком на одной странице (K11): когда она не влезает в остаток листа (например,
      идёт сразу под планом), прежний break-inside:avoid уводил её ВСЮ на новую страницу и оставлял под
      планом пустое место. Теперь карточка течёт — таблицы при необходимости переносятся по строкам, —

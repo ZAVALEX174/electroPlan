@@ -143,6 +143,15 @@ function attach(ctx) {
   const renderAll = ctx.renderAll, renderSummary = ctx.renderSummary;
   const renderProperties = ctx.renderProperties, persistProject = ctx.persistProject;
   const roomOf = p => (state.rooms || []).find(r => r.id === p.roomId) || null;
+  const WS = () => (typeof EPWallSegments !== "undefined" && EPWallSegments)
+    || (typeof window !== "undefined" && window.EPWallSegments) || null;
+  const matchesMarkedSegment = (p, room, wall) => {
+    const ws = WS();
+    if (!ws || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+    const allW = [...(state.walls || []), ...(state.autoWalls || [])];
+    const seg = ws.detectSegmentWall({ x: p.x + 12, y: p.y + 12 }, room, allW, { floorId: p.floorId });
+    return !!(seg && seg.wallType === wall);
+  };
   /* Посты группы (ПО id в ТЕКУЩЕМ state.posts), которые прямо сейчас на плане И всё ещё не совпадают
      стеной с ТЕКУЩЕЙ комнатой, вместе с целевой стеной ИХ комнаты. Пересчёт в момент клика/отмены, а не
      по снимку жеста: пост мог переехать, сменить стену в окне поста, а комната — сменить отметку; снимок
@@ -154,6 +163,7 @@ function attach(ctx) {
       const p = (state.posts || []).find(x => String(x.id) === String(id));
       if (!p) return;
       const room = roomOf(p), wall = EPPosts.postWallType(p, "solid");
+      if (matchesMarkedSegment(p, room, wall)) return;
       if (!mismatch(wall, room)) return;
       out.push({ post: p, wall: targetWall(wall, room) });   /* стена ИМЕННО его текущей комнаты */
     });
@@ -162,7 +172,13 @@ function attach(ctx) {
   /* posts — посты, которые жест только что поставил/подвинул (у перетаскивания — лишь те, чья комната
      изменилась). Стрелки, Undo/Redo, загрузка и смена отметок у самой комнаты сюда НЕ приходят (владелец 3). */
   function warnWallMismatch(posts) {
-    const entries = (posts || []).map(p => ({ post: p, postWall: EPPosts.postWallType(p, "solid"), room: roomOf(p) }));
+    const entries = (posts || [])
+      .filter(p => {
+        if (!p) return false;
+        const room = roomOf(p), wall = EPPosts.postWallType(p, "solid");
+        return !matchesMarkedSegment(p, room, wall);
+      })
+      .map(p => ({ post: p, postWall: EPPosts.postWallType(p, "solid"), room: roomOf(p) }));
     gestureMismatches(entries).forEach(g => {
       /* Сообщение живёт, пока хоть один его пост ВСЁ ЕЩЁ на плане И не совпал стеной со своей комнатой:
          Ctrl+Z (вернул/убрал пост), перенос в подходящую комнату или смена отметки снимают устаревшее

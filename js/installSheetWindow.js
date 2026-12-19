@@ -20,6 +20,11 @@
 /* Свои слоты листа — СВОЙ ключ ep_prefs, отдельный от КП ("offerPresets"): наборы галочек листа и
    столбцов КП не должны затирать друг друга (решение 2, docs/К11-разведка.md). */
 const PREFS_KEY = "installSheetPresets";
+const LAYOUT_PREFS_KEY = "installSheetPlanLayout";
+const SYMBOLS_PREFS_KEY = "installSheetSymbols";
+const SUPPLIER_COL_PREFS_KEY = "supplierSpecByCollection";
+const VALID_LAYOUTS = new Set(["0", "2", "4", "rooms"]);
+const VALID_SYMBOLS = new Set(["numbers", "plan", "table"]);
 
 function create(deps) {
   const $ = deps.$;
@@ -103,6 +108,13 @@ function create(deps) {
     $("installSheetPlanLayoutField").hidden = target === "post";
     layout.disabled = target === "post" || !o.plan;
     $("installSheetSymbols").disabled = layout.disabled;
+    const supCol = $("installSheetSupplierByCollection");
+    if (supCol) {
+      supCol.checked = EPPrefs && typeof EPPrefs.get === "function" ? EPPrefs.get(SUPPLIER_COL_PREFS_KEY, true) !== false : true;
+      supCol.disabled = target === "post" || !o.supplier;
+    }
+    const supColWrap = $("installSheetSupplierByCollectionWrap");
+    if (supColWrap) supColWrap.hidden = target === "post";
     highlight();
   }
 
@@ -156,6 +168,14 @@ function create(deps) {
     printFn = (cfg && cfg.print) || null;
     /* Подсказка про недоступные план и свод — только в режиме одного поста. */
     const hint = $("installSheetPlanHint"); if (hint) hint.hidden = target !== "post";
+    if (EPPrefs && typeof EPPrefs.get === "function") {
+      const savedLayout = EPPrefs.get(LAYOUT_PREFS_KEY, null);
+      const layoutEl = $("installSheetPlanLayout");
+      if (layoutEl && typeof savedLayout === "string" && VALID_LAYOUTS.has(savedLayout)) layoutEl.value = savedLayout;
+      const savedSymbols = EPPrefs.get(SYMBOLS_PREFS_KEY, null);
+      const symEl = $("installSheetSymbols");
+      if (symEl && typeof savedSymbols === "string" && VALID_SYMBOLS.has(savedSymbols)) symEl.value = savedSymbols;
+    }
     renderFloors(cfg && cfg.floors);
     renderCustom(); sync();
     $("installSheetWindowModal").classList.add("open");
@@ -170,6 +190,12 @@ function create(deps) {
   $("installSheetOptionsFields").onchange = e => { if (e.target.dataset.sheetKey) toggle(e.target); };
   const floorsListEl = $("installSheetFloorsList");
   if (floorsListEl) floorsListEl.onchange = () => syncFloorsButton();
+  const supColEl = $("installSheetSupplierByCollection");
+  if (supColEl) supColEl.onchange = () => {
+    if (EPPrefs && typeof EPPrefs.set === "function") EPPrefs.set(SUPPLIER_COL_PREFS_KEY, !!supColEl.checked);
+    const offerSupCol = $("offer-supplier-by-collection");
+    if (offerSupCol) offerSupCol.checked = !!supColEl.checked;
+  };
   $("installSheetCustomPresets").onclick = e => {
     const apply = e.target.closest("[data-sheet-apply]");
     if (apply) { applyCustom(Number(apply.dataset.sheetApply)); return; }
@@ -190,8 +216,16 @@ function create(deps) {
     const fragments = $("installSheetPlanLayout");
     close();
     const symbols = $("installSheetSymbols");
+    if (EPPrefs && typeof EPPrefs.set === "function") {
+      if (fragments && !fragments.disabled && VALID_LAYOUTS.has(String(fragments.value))) {
+        EPPrefs.set(LAYOUT_PREFS_KEY, String(fragments.value));
+      }
+      if (symbols && !symbols.disabled && VALID_SYMBOLS.has(String(symbols.value))) {
+        EPPrefs.set(SYMBOLS_PREFS_KEY, String(symbols.value));
+      }
+    }
     if (fn) {
-      const fragCount = fragments.disabled ? 0 : Number(fragments.value);
+      const fragCount = fragments.disabled ? 0 : (fragments.value === "rooms" ? "rooms" : Number(fragments.value));
       const symMode = symbols.disabled ? "numbers" : symbols.value;
       if (multi) fn(fragCount, symMode, floorIds);
       else fn(fragCount, symMode);

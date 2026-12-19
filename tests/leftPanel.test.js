@@ -61,12 +61,13 @@ test("shouldAutoCollapse: условие ещё не выполнено (нет 
     { loaded: false, scaled: false, token: 0 }, { loaded: true, scaled: false, token: 1 }), false);
 });
 
-test("toolForCode: клавиши V/W/L/R/E дают верный data-tool", () => {
+test("toolForCode: клавиши V/W/L/R/E/H дают верный data-tool", () => {
   assert.equal(EPLeftPanel.toolForCode("KeyV"), "select");
   assert.equal(EPLeftPanel.toolForCode("KeyW"), "wall");
   assert.equal(EPLeftPanel.toolForCode("KeyL"), "roomline");
   assert.equal(EPLeftPanel.toolForCode("KeyR"), "room");
   assert.equal(EPLeftPanel.toolForCode("KeyE"), "vertex");
+  assert.equal(EPLeftPanel.toolForCode("KeyH"), "pan");
 });
 
 test("toolForCode: чужая клавиша → пустая строка (клавиша не наша)", () => {

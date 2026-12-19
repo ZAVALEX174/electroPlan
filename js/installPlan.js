@@ -9,10 +9,13 @@ const start = 50 - overlap, end = 50 + overlap;
 const markerMarginMm = 3.5; // Бирка 22 px плюс белый ободок.
 const note = "Номер на бирке — номер поста в карточках ниже.";
 
-function crop(plan, left, top, right, bottom) {
+function crop(plan, left, top, right, bottom, opts) {
+  const o = opts || {};
+  const limW = o.maxWidthMm > 0 ? o.maxWidthMm : maxWidthMm;
+  const limH = o.maxHeightMm > 0 ? o.maxHeightMm : maxHeightMm;
   const width = right - left, height = bottom - top;
   const aspectPct = plan.aspectPct * height / width;
-  const widthMm = Math.min(maxWidthMm, 100 * maxHeightMm / aspectPct);
+  const widthMm = Math.min(limW, 100 * limH / aspectPct);
   const heightMm = widthMm * aspectPct / 100;
   const x = value => (value - left) * 100 / width;
   const y = value => (value - top) * 100 / height;
@@ -23,13 +26,22 @@ function crop(plan, left, top, right, bottom) {
   // пограничная бирка должна целиком остаться хотя бы на одном листе.
   const mx = Math.min(100 * markerMarginMm / widthMm, 100 * overlap / width);
   const my = Math.min(100 * markerMarginMm / heightMm, 100 * overlap / height);
+  const keepRoomId = o.keepRoomId != null ? String(o.keepRoomId) : null;
+  const keepNumbers = o.keepNumbers instanceof Set ? o.keepNumbers : null;
 
   return {
     ...plan, widthMm, aspectPct,
     image: image && { ...point(image), width: image.width * 100 / width, height: image.height * 100 / height },
     badges: plan.badges.map(badge => ({ ...badge, ...point(badge) }))
-      .filter(badge => (left === 0 || badge.left >= mx) && (right === 100 || badge.left <= 100 - mx)
-        && (top === 0 || badge.top >= my) && (bottom === 100 || badge.top <= 100 - my)),
+      .filter(badge => {
+        const isOwn = (keepRoomId != null && badge.roomId != null && String(badge.roomId) === keepRoomId)
+          || (keepNumbers && keepNumbers.has(String(badge.number)));
+        if (isOwn) {
+          return badge.left >= 0 && badge.left <= 100 && badge.top >= 0 && badge.top <= 100;
+        }
+        return (left === 0 || badge.left >= mx) && (right === 100 || badge.left <= 100 - mx)
+          && (top === 0 || badge.top >= my) && (bottom === 100 || badge.top <= 100 - my);
+      }),
     groupLines: plan.groupLines.map(line => ({
       x1: x(line.x1), x2: x(line.x2), y1: y(line.y1), y2: y(line.y2)
     })),
