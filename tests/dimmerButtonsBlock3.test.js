@@ -404,3 +404,61 @@ test("7. Два ведущих 30135.B + клавиша 31000.B с общим �
   const singleLight = cat.calcLighting([posts[0], posts[2]], "classic");
   assert.ok(!singleLight.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE), "для одного ведущего конфликта нет");
 });
+
+test("8. Поэтажный отбор при DIMMER_MULTIPLE: 1 ведущий+кнопка, только кнопка, посторонний этаж с тем же именем, снятие конфликта", () => {
+  const dimmer = cat.byCode("30135.B");
+  const key = cat.byCode("31000.B");
+  const frame = cat.products.find(p => p.kind === "frame" && (p.series || []).includes("Linea") && p.modules === 2)
+    || cat.product(203100);
+  const rooms = [
+    { id: "r1", floorId: "f1", name: "Этаж 1" },
+    { id: "r2", floorId: "f2", name: "Этаж 2" },
+    { id: "r3", floorId: "f3", name: "Этаж 3" },
+    { id: "r4", floorId: "f4", name: "Этаж 4" }
+  ];
+  const posts = [
+    { id: "p1", floorId: "f1", roomId: "r1", number: 1, frameId: frame.id, wallType: "solid",
+      mechanismIds: [dimmer.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] },
+    { id: "p2", floorId: "f2", roomId: "r2", number: 2, frameId: frame.id, wallType: "solid",
+      mechanismIds: [dimmer.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] },
+    { id: "p3", floorId: "f3", roomId: "r3", number: 3, frameId: frame.id, wallType: "solid",
+      mechanismIds: [key.id], keyGroups: ["Зал"], keyCrossNumbers: ["x"], keyMechanisms: [] },
+    { id: "p4", floorId: "f4", roomId: "r4", number: 4, frameId: frame.id, wallType: "solid",
+      mechanismIds: [key.id], keyGroups: ["Зал"], keyCrossNumbers: ["y"], keyMechanisms: [] }
+  ];
+
+  const full = cat.calcLighting(posts, "classic", rooms);
+  assert.ok(full.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE));
+
+  /* 8а. Один ведущий + кнопка (Этажи 1 и 3) */
+  const f13 = EPFloorDocs.filterLighting(full, [posts[0], posts[2]], [rooms[0], rooms[2]]);
+  const g13 = f13.plan.gaps.find(g => g.kind === LG.GAPS.DIMMER_MULTIPLE);
+  assert.ok(g13, "на Этажах 1 и 3 предупреждение DIMMER_MULTIPLE сохраняется");
+  assert.equal(g13.places.length, 1, "в выборке ровно 1 ведущий диммер (кнопка не считается ведущим)");
+  assert.equal(f13.plan.places.find(p => p.postNumber === 3).code, "30008");
+
+  /* 8б. Только кнопка (Этаж 3) */
+  const f3 = EPFloorDocs.filterLighting(full, [posts[2]], [rooms[2]]);
+  const g3 = f3.plan.gaps.find(g => g.kind === LG.GAPS.DIMMER_MULTIPLE);
+  assert.ok(g3, "на Этаже 3 (только кнопка) предупреждение DIMMER_MULTIPLE сохраняется");
+  assert.deepEqual(g3.places, [], "на этаже без диммеров список ведущих пуст, кнопка не подставлена как ведущий");
+  assert.match(g3.text, /ведущих диммеров — 2/i);
+  assert.equal(f3.plan.places[0].code, "30008");
+  const html3 = LP.buildHtml(f3.plan);
+  assert.match(html3, /несколько диммеров/i, "в блоке «Группы света» Этажа 3 предупреждение видно");
+
+  /* 8в. Оба ведущих без кнопки (Этажи 1 и 2) */
+  const f12 = EPFloorDocs.filterLighting(full, [posts[0], posts[1]], [rooms[0], rooms[1]]);
+  const g12 = f12.plan.gaps.find(g => g.kind === LG.GAPS.DIMMER_MULTIPLE);
+  assert.ok(g12 && g12.places.length === 2, "на Этажах 1 и 2 отмечены оба ведущих диммера");
+
+  /* 8г. Посторонний этаж с тем же именем «Зал», но другим № проходной (Этаж 4) */
+  const f4 = EPFloorDocs.filterLighting(full, [posts[3]], [rooms[3]]);
+  assert.ok(!f4.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE), "на постороннем этаже чужого предупреждения нет");
+
+  /* 8д. Снятие конфликта: убрали второй ведущий диммер → предупреждение исчезло и в полном плане, и на Этаже 3 */
+  const resolved = cat.calcLighting([posts[0], posts[2], posts[3]], "classic", rooms);
+  assert.ok(!resolved.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE));
+  const f3Resolved = EPFloorDocs.filterLighting(resolved, [posts[2]], [rooms[2]]);
+  assert.ok(!f3Resolved.plan.gaps.some(g => g.kind === LG.GAPS.DIMMER_MULTIPLE));
+});

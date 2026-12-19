@@ -411,11 +411,34 @@ function filterLighting(light, allowedPosts, allowedRooms) {
   const relayTotal = filteredRelays.reduce((sum, r) => sum + (Number(r.count) || 0), 0);
 
   const relayArticleKind = (lighting && lighting.GAPS && lighting.GAPS.RELAY_ARTICLE) || "relay-article-unknown";
+  const dimmerMultipleKind = (lighting && lighting.GAPS && lighting.GAPS.DIMMER_MULTIPLE) || "dimmer-multiple-masters";
   const origGaps = Array.isArray(origPlan.gaps) ? origPlan.gaps : [];
   const filteredGaps = [];
   origGaps.forEach(g => {
     if (!g) return;
     const rawIdx = Array.isArray(g.places) ? g.places : [];
+    /* Конфликт нескольких ведущих диммеров относится ко всей группе проекта: сохраняем его,
+       если на выбранных этажах остался хотя бы один член исходной группы (даже только кнопка).
+       В places кладём только индексы действительно выбранных ведущих (кнопки не выдаём за ведущих). */
+    if (g.kind === dimmerMultipleKind) {
+      const srcGroup = origGroups.find(og => {
+        if (!og || og.key !== g.groupKey) return false;
+        const ogIdx = Array.isArray(og.places) ? og.places : [];
+        if (rawIdx.length) return rawIdx.some(i => ogIdx.includes(i));
+        return (og.roomLabel || "") === (g.roomLabel || "");
+      });
+      const groupKept = srcGroup
+        ? (Array.isArray(srcGroup.places) ? srcGroup.places : []).some(i => oldToNew.has(i))
+        : rawIdx.some(i => oldToNew.has(i));
+      if (!groupKept) return;
+      const keptLeaders = rawIdx.filter(i => oldToNew.has(i)).map(i => oldToNew.get(i));
+      const partial = rawIdx.length > 0 && keptLeaders.length < rawIdx.length;
+      const nextText = partial
+        ? `В группе света указано несколько диммеров (конфликт в полном проекте: ведущих диммеров — ${rawIdx.length}) — оставьте один ведущий диммер, остальные замените кнопками`
+        : (g.text || "");
+      filteredGaps.push(Object.assign({}, g, { places: keptLeaders, text: nextText }));
+      return;
+    }
     if (rawIdx.length) {
       const kept = rawIdx.filter(i => oldToNew.has(i)).map(i => oldToNew.get(i));
       if (!kept.length) return;

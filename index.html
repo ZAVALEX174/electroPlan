@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="css/styles.css?v=20261213.1">
   <link rel="stylesheet" href="css/floors.css?v=20261214.3">
   <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
+  <link rel="stylesheet" href="css/block4.css?v=20261219.1">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -266,6 +267,7 @@
              штатное переключение details, собственный openPostBuilder отрабатывает). -->
         <summary>Готовые посты <button class="link-btn" id="newPostBtn">+ Создать</button></summary>
         <div class="pane-body">
+          <small class="hint-line library-hint">Клик на плане — 1 пост · Shift+клик — серия · Esc — выход. Shift+клик по посту — закрепить карточку.</small>
           <div class="post-library" id="postLibrary"></div>
         </div>
       </details>
@@ -335,6 +337,7 @@
         <div class="canvas-dropzone" id="canvasDropzone" aria-hidden="true"><span>Отпустите, чтобы загрузить план</span></div>
       </div>
 
+      <section class="post-compare-tray" id="postCompareTray" aria-label="Сравнение постов" hidden></section>
       <nav id="floorLightNav" aria-label="Связанные посты освещения" hidden></nav>
       <!-- СТРОКА ПОД ХОЛСТОМ (Редизайн, часть 3 по макету дизайнера), слева направо: подсказка инструмента
            (#status) · «Итого» (зеркалит #grandTotal, видно только на узких экранах <1100px) · счётчик
@@ -849,7 +852,7 @@
       <h2 id="lightingGroupsEditorTitle">Задать группы света</h2>
       <button class="modal-close" id="lightingGroupsEditorClose" type="button" aria-label="Закрыть без сохранения">×</button>
     </div>
-    <p class="lighting-groups-hint" id="lightingGroupsEditorHint">Группа света связывает клавиши в помещении. Одинаковый № проходной связывает разные посты по всему проекту, в том числе на разных этажах. После сохранения выберите пост на плане для перехода между этажами.</p>
+    <p class="lighting-groups-hint" id="lightingGroupsEditorHint">Одинаковый № проходной связывает клавиши в одну проходную по всему проекту — в одной рамке, разных комнатах и на разных этажах. Название «Группа света» используется только для подписи и документов; без номера клавиша считается обычным выключателем (если механизм не выбран вручную). После сохранения выберите пост на плане для перехода между этажами.</p>
     <div class="lighting-groups-list" id="lightingGroupsEditorList"></div>
     <p class="lighting-groups-error" id="lightingGroupsEditorError" role="alert" hidden></p>
     <div class="modal-footer">
@@ -964,11 +967,11 @@
 <!-- Чистый модуль (ни DOM, ни state): подбор механизма по группе света и схеме электрики.
      Считается по ВСЕМУ проекту, результат отдаётся в состав поста, поэтому грузится до postfit/posts. -->
 <script src="js/lightingRolePlacement.js?v=20261207.2"></script>
-<script src="js/lightingGroups.js?v=20261217.1"></script>
+<script src="js/lightingGroups.js?v=20261219.2"></script>
 <!-- Связка модуля групп света с проектом: сборка мест управления из постов, строгий подбор
      механизма по роли и серии, печатный блок для документов. Грузится ПОСЛЕ lightingGroups
      (использует его тексты пробелов) и до estimate/installSheet, которые его результат печатают. -->
-<script src="js/lightingPlan.js?v=20261217.1"></script>
+<script src="js/lightingPlan.js?v=20261219.2"></script>
 <!-- Чистый модуль (ни DOM, ни state): раскрой расчёта групп света ПО КОМНАТАМ и слияние обратно
      в один план. Грузится ПОСЛЕ lightingGroups/lightingPlan (использует их plan и форму мест) и
      до app.js, который через него считает projectLighting. -->
@@ -1018,7 +1021,7 @@
 <!-- Конвертация HEIC/HEIF (айфон, мессенджеры) в JPEG — ОДНО место на план и бланк КП (§7.1).
      Декодер vendor/heic-to подключается лениво, только когда реально пришёл HEIC. -->
 <script src="js/heicImport.js?v=20261025.1"></script>
-<script src="js/floorDocs.js?v=20261217.1"></script>
+<script src="js/floorDocs.js?v=20261219.2"></script>
 <script src="js/offerPdf.js?v=20261215.2"></script>
 <script src="js/installSheet.js?v=20261215.2"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
@@ -1038,7 +1041,7 @@
 <script src="js/planUnderlay.js?v=20261213.4"></script>
 <script src="js/installSymbols.js?v=20261213.1"></script>
 <script src="js/installSymbolLayout.js?v=20261213.1"></script>
-<script src="js/planLabels.js?v=20261213.1"></script>
+<script src="js/planLabels.js?v=20261219.2"></script>
 <script src="js/installPlan.js?v=20261215.2"></script>
 <script src="js/rates.js?v=20261015.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
@@ -1100,7 +1103,7 @@
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
      makeDraggable и placePendingAtEvent). -->
-<script src="js/canvasInput.js?v=20261213.3"></script>
+<script src="js/canvasInput.js?v=20261219.1"></script>
 <!-- Распознавание и разметка помещений: инструмент «Разметка» (линии, магниты, сборка помещений
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
@@ -1156,6 +1159,8 @@
 <script src="js/floorActions.js?v=20261213.4"></script>
 <script src="js/floorFrame.js?v=20261214.1"></script>
 <script src="js/floors.js?v=20261214.2"></script>
-<script src="js/app.js?v=20261215.5"></script>
+<script src="js/postLibrary.js?v=20261219.1"></script>
+<script src="js/postCompare.js?v=20261219.1"></script>
+<script src="js/app.js?v=20261219.2"></script>
 </body>
 </html>

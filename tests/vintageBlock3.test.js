@@ -103,3 +103,52 @@ test("Исключение Vintage (switch → changeover и суффикс) н�
   assert.equal(rBtn.product,null,"для не-Vintage неоднозначность по суффиксу не снимается");
   assert.equal(rBtn.ambiguous,true);
 });
+
+test("Vintage, усечённый каталог без парного суффикса (.89 / .90 / оба / один чужой / несколько чужих): нет тихой подмены отделки",()=>{
+  const runWithCatalog=(sku,excludeCodes)=>{
+    const filteredMechs=mechanisms.filter(m=>!excludeCodes.includes(String(m.code||"").trim()));
+    const resFn=({role,source})=>LP.resolveReplacement({role,source},filteredMechs,{seriesOf,spanOf:cat.mechanismSpan,colorKeyOf:p=>color.colorKey(p,{keyOf:cat.facingColorKey})}).product;
+    const posts=[0,1,2].map(i=>({id:"vt"+i,number:i+1,frameId:code("22672.1.01").id,wallType:"solid",
+      mechanismIds:[code(sku).id],keyCrossNumbers:["Л1"],keyMechanisms:[]}));
+    const places=LP.collect(posts,{product,seriesOf,controlKind});
+    const plan=LBR.planByRooms({places,projectScheme:"relay",partitionKeyOf:p=>p.postId,schemeForPartition:()=>"relay",
+      crossKeyOf:p=>LG.crossGroupKey(p.crossNo),plan:LG.plan,planDeps:{seriesOf,findMechanism:resFn,probeMechanism:resFn}});
+    const rows=LP.rowsByPost(plan,places,LG.GAP_TEXTS);
+    const boxes=products.filter(p=>p.kind==="socket_box"),supports=products.filter(p=>p.kind==="support");
+    const boxOpts=q=>({...q,boxes,frameModules:q.frame.slotCount,wantedWall:q.wallType});
+    const deps={product,frameProduct:product,mechanismSpan:cat.mechanismSpan,findBox:q=>fit.findBox(boxOpts(q)),
+      fallbackBox:q=>fit.fallbackBox(boxOpts(q)),supportRequired:fit.supportRequired,
+      resolveSupport:q=>fit.resolveSupport({...q,supports,frameModules:q.frame.slotCount,seriesOf})};
+    const est=estimate.build({posts,devices:[],settings,product,frameProduct:product,postComposition:p=>post.postComposition(p,deps),
+      postCost:p=>post.postCost(p,deps),lightingOf:p=>rows.get(LP.postKey(p))||[]});
+    return {plan,est};
+  };
+
+  /* 1. Нет 22008.89 → 22004.89 НЕ подменяется на 22008.90 (один чужой кандидат) */
+  const no89=runWithCatalog("22004.89",["22008.89"]);
+  assert.deepEqual(codes(no89.plan),[null,null,null]);
+  assert.equal(no89.plan.missingTotal,3);
+  assert.ok(no89.plan.places.every(p=>p.missing && p.missingReason===LG.GAPS.NOT_IN_SERIES));
+  assert.ok(!toggles(no89.est).some(it=>it.code==="22008.90"),"22008.90 не попадает в смету вместо .89");
+
+  /* 2. Нет 22008.90 → 22004.90 НЕ подменяется на 22008.89 */
+  const no90=runWithCatalog("22004.90",["22008.90"]);
+  assert.deepEqual(codes(no90.plan),[null,null,null]);
+  assert.equal(no90.plan.missingTotal,3);
+  assert.ok(!toggles(no90.est).some(it=>it.code==="22008.89"),"22008.89 не попадает в смету вместо .90");
+
+  /* 3. Нет обеих кнопок (.89 и .90) → честный пробел */
+  const noBoth=runWithCatalog("22004.89",["22008.89","22008.90"]);
+  assert.deepEqual(codes(noBoth.plan),[null,null,null]);
+  assert.equal(noBoth.plan.missingTotal,3);
+
+  /* 4. Прямой вызов resolveReplacement: несколько чужих кандидатов (.90 и .91 при отсутствии .89) → null */
+  const src89=code("22004.89");
+  const foreignTwo=[code("22008.90"),code("22008.91")];
+  const rMany=LP.resolveReplacement({role:"button",source:src89},foreignTwo,{seriesOf,spanOf:cat.mechanismSpan,colorKeyOf:p=>color.colorKey(p,{keyOf:cat.facingColorKey})});
+  assert.equal(rMany.product,null,"при нескольких чужих суффиксах без своего .89 — честный null");
+
+  /* 5. Один чужой кандидат (.90 при отсутствии .89) → null */
+  const rOne=LP.resolveReplacement({role:"button",source:src89},[code("22008.90")],{seriesOf,spanOf:cat.mechanismSpan,colorKeyOf:p=>color.colorKey(p,{keyOf:cat.facingColorKey})});
+  assert.equal(rOne.product,null,"при одном чужом кандидате .90 без своего .89 — честный null");
+});

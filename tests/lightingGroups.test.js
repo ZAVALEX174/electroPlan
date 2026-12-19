@@ -58,6 +58,8 @@ const NEVE = ["Neve Up"];
 /* Место управления = одна клавиша в конкретном посте. */
 const place = (postNumber, group, series = EIKON, keyIndex = 0) =>
   ({ postId: "p" + postNumber, postNumber, keyIndex, keyId: 900 + postNumber, series, group });
+const xplace = (postNumber, crossNo, series = EIKON, keyIndex = 0, group = crossNo) =>
+  ({ postId: "p" + postNumber, postNumber, keyIndex, keyId: 900 + postNumber, series, group, crossNo });
 
 /* Коды механизмов по местам — компактная форма распределения для сравнения. */
 const codes = res => res.places.map(p => p.code);
@@ -92,11 +94,12 @@ test("группа СТРОКОЙ сохраняет форму: «4.1» и «4.
   assert.notEqual(LG.groupKeyOf("01"), LG.groupKeyOf("1"));       /* «01» ≠ «1» — написание человека */
   assert.equal(LG.groupKeyOf(" Свет "), LG.groupKeyOf("свет"));   /* регистр и края — единственное, что приводим */
   assert.equal(LG.groupKeyOf("Свет   тёплый"), LG.groupKeyOf("свет тёплый"));
-  const at = (n, group) => ({ postId: "p" + n, postNumber: n, keyIndex: 0, series: EIKON, group });
+  const at = (n, group) => ({ postId: "p" + n, postNumber: n, keyIndex: 0, series: EIKON, group, crossNo: group });
   const res = plan({ scheme: "classic", places: [at(1, "4.1"), at(2, "4.10"), at(3, "4.1")] }, deps);
   assert.deepEqual(res.groups.map(g => [g.label, g.placeCount]), [["4.1", 2], ["4.10", 1]]);
-  /* «4.1» — два места (два переключателя), «4.10» — одно (выключатель). */
-  assert.deepEqual(codes(res), ["20005.0", "20001.0", "20005.0"]);
+  /* «4.1» — два места (два переключателя), «4.10» — одиночный № проходной (CROSS_LONELY). */
+  assert.deepEqual(codes(res), ["20005.0", null, "20005.0"]);
+  assert.equal(res.places[1].missingReason, GAPS.CROSS_LONELY);
 });
 
 test("группа ЧИСЛОМ: 4.10 в JS — это 4.1, и модуль этого не скрывает", () => {
@@ -107,16 +110,17 @@ test("группа ЧИСЛОМ: 4.10 в JS — это 4.1, и модуль эт
   assert.notEqual(LG.groupKeyOf(4.10), LG.groupKeyOf("4.10"));
   assert.equal(LG.groupKeyOf(4.0), LG.groupKeyOf("4"));
   assert.equal(LG.groupKeyOf(71), LG.groupKeyOf("71"));
-  const num = { postId: "p1", postNumber: 1, keyIndex: 0, series: EIKON, group: 4.10 };
-  const str = { postId: "p2", postNumber: 2, keyIndex: 0, series: EIKON, group: "4.1" };
-  const other = { postId: "p3", postNumber: 3, keyIndex: 0, series: EIKON, group: "4.10" };
+  const num = { postId: "p1", postNumber: 1, keyIndex: 0, series: EIKON, group: 4.10, crossNo: 4.10 };
+  const str = { postId: "p2", postNumber: 2, keyIndex: 0, series: EIKON, group: "4.1", crossNo: "4.1" };
+  const other = { postId: "p3", postNumber: 3, keyIndex: 0, series: EIKON, group: "4.10", crossNo: "4.10" };
   const res = plan({ scheme: "classic", places: [num, str, other] }, deps);
   assert.deepEqual(res.groups.map(g => [g.label, g.placeCount]), [["4.1", 2], ["4.10", 1]]);
-  assert.deepEqual(codes(res), ["20005.0", "20005.0", "20001.0"]);
+  assert.deepEqual(codes(res), ["20005.0", "20005.0", null]);
+  assert.equal(res.places[2].missingReason, GAPS.CROSS_LONELY);
 });
 
-test("реестр: «Кухня», «кухня» и «Кухня  » — одна группа с тремя местами", () => {
-  const reg = buildRegistry([place(1, "Кухня"), place(2, "кухня"), place(3, "Кухня  ")]);
+test("реестр: «Кухня», «кухня» и «Кухня  » по № проходной — одна группа с тремя местами", () => {
+  const reg = buildRegistry([xplace(1, "Кухня"), xplace(2, "кухня"), xplace(3, "Кухня  ")]);
   assert.equal(reg.groups.length, 1);
   assert.equal(reg.groups[0].placeCount, 3);
   assert.deepEqual(reg.groups[0].posts.map(p => p.number), [1, 2, 3]);
@@ -125,18 +129,18 @@ test("реестр: «Кухня», «кухня» и «Кухня  » — од�
 test("название группы печатается по первому месту ПО ПЛАНУ, а не по порядку вызова", () => {
   /* Написаний три разных, и они не совпадают — иначе тест прошёл бы при любой реализации. */
   const expected = "кухня";   /* пост 1 — первый в каноническом порядке */
-  assert.equal(buildRegistry([place(3, "КУХНЯ"), place(1, "кухня"), place(2, "Кухня")]).groups[0].label, expected);
-  assert.equal(buildRegistry([place(2, "Кухня"), place(3, "КУХНЯ"), place(1, "кухня")]).groups[0].label, expected);
-  assert.equal(buildRegistry([place(1, "кухня"), place(2, "Кухня"), place(3, "КУХНЯ")]).groups[0].label, expected);
+  assert.equal(buildRegistry([xplace(3, "КУХНЯ"), xplace(1, "кухня"), xplace(2, "Кухня")]).groups[0].label, expected);
+  assert.equal(buildRegistry([xplace(2, "Кухня"), xplace(3, "КУХНЯ"), xplace(1, "кухня")]).groups[0].label, expected);
+  assert.equal(buildRegistry([xplace(1, "кухня"), xplace(2, "Кухня"), xplace(3, "КУХНЯ")]).groups[0].label, expected);
 });
 
 test("реестр: в каких постах группа и сколько мест в каждом", () => {
   const reg = buildRegistry([
-    place(1, "Холл", EIKON, 0), place(1, "Холл", EIKON, 1), place(4, "Холл"), place(2, "Спальня")
+    xplace(1, "Холл", EIKON, 0), xplace(1, "Холл", EIKON, 1), xplace(4, "Холл"), place(2, "Спальня")
   ]);
-  const hall = reg.byKey.get("холл");
-  assert.equal(hall.placeCount, 2, "мест управления два — ПОСТА два (p1 и p4), хоть клавиш три");
-  /* post.placeCount по-прежнему считает КЛАВИШИ поста: в p1 их две, в p4 одна. */
+  const hall = reg.byKey.get(LG.crossGroupKey("Холл"));
+  assert.equal(hall.placeCount, 3, "в проходной две клавиши одной рамки — два отдельных места (решение 17.12) + пост p4");
+  /* post.placeCount считает КЛАВИШИ поста: в p1 их две, в p4 одна. */
   assert.deepEqual(hall.posts, [{ id: "p1", number: 1, placeCount: 2 }, { id: "p4", number: 4, placeCount: 1 }]);
   assert.deepEqual(reg.groups.map(g => g.label), ["Холл", "Спальня"]);   /* порядок — по первому месту */
 });
@@ -147,7 +151,7 @@ test("реестр: пустая группа даёт клавише СВОЮ �
   const singles = reg.groups.filter(g => g.label !== "Кухня");
   assert.equal(singles.length, 3);
   singles.forEach(g => assert.equal(g.placeCount, 1, "безымянная клавиша — одно место управления"));
-  assert.equal(reg.byKey.get("кухня").placeCount, 1);
+  assert.equal(reg.groups.find(g => g.label === "Кухня").placeCount, 1);
   assert.equal(reg.unassigned, undefined, "«не назначено» больше не существует");
 });
 
@@ -195,7 +199,7 @@ test("N=1: одно место — выключатель ХХ001.0 в этом 
 });
 
 test("N=2: ДВА переключателя ХХ005.0 — по одному в каждом посте, выключателя нет ни одного", () => {
-  const res = plan({ scheme: "classic", places: [place(1, "Холл"), place(5, "Холл")] }, deps);
+  const res = plan({ scheme: "classic", places: [xplace(1, "Холл"), xplace(5, "Холл")] }, deps);
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);
   assert.equal(atPost(res, 1).role, ROLES.CHANGEOVER);
   assert.equal(atPost(res, 5).role, ROLES.CHANGEOVER);
@@ -204,7 +208,7 @@ test("N=2: ДВА переключателя ХХ005.0 — по одному в 
 });
 
 test("N=3: два переключателя + ОДИН инвертор, и инвертор стоит в третьем по порядку посту", () => {
-  const res = plan({ scheme: "classic", places: [place(1, "Холл"), place(2, "Холл"), place(3, "Холл")] }, deps);
+  const res = plan({ scheme: "classic", places: [xplace(1, "Холл"), xplace(2, "Холл"), xplace(3, "Холл")] }, deps);
   /* Именно распределение: суммы «2 переключателя + 1 инвертор» сошлись бы и при инверторе,
      поставленном в первый пост — а это другой монтаж. */
   assert.deepEqual(codes(res), ["20005.0", "20005.0", "20013.0"]);
@@ -214,7 +218,7 @@ test("N=3: два переключателя + ОДИН инвертор, и и�
 });
 
 test("N=5: два переключателя + ТРИ инвертора, переключатели — на первых двух местах", () => {
-  const places = [1, 2, 3, 4, 5].map(n => place(n, "Лестница"));
+  const places = [1, 2, 3, 4, 5].map(n => xplace(n, "Лестница"));
   const res = plan({ scheme: "classic", places }, deps);
   assert.deepEqual(codes(res), ["20005.0", "20005.0", "20013.0", "20013.0", "20013.0"]);
   assert.deepEqual(res.places.map(p => p.postNumber), [1, 2, 3, 4, 5]);
@@ -223,7 +227,7 @@ test("N=5: два переключателя + ТРИ инвертора, пер
 });
 
 test("классическая схема: реле не считаются вовсе — ни секции, ни пробела про артикул", () => {
-  const res = plan({ scheme: "classic", places: [1, 2, 3, 4, 5].map(n => place(n, "Холл")) }, deps);
+  const res = plan({ scheme: "classic", places: [1, 2, 3, 4, 5].map(n => xplace(n, "Холл")) }, deps);
   assert.deepEqual(res.relays, []);
   assert.equal(res.relayTotal, 0);
   assert.equal(res.totals.button, 0);
@@ -257,10 +261,10 @@ const fingerprint = res => ({
                  порядка зависело, появится пробел или нет;
      «Лестница» — вся на Neve Up; плюс двухклавишный пост, клавиша без группы и группа-одиночка. */
 const MIXED = [
-  place(2, "Холл", EIKON, 1), place(1, "Холл", EIKON, 0), place(3, "Холл", EIKON, 0),
-  place(4, "Лестница", NEVE, 0), place(5, "Лестница", NEVE, 0), place(6, "Лестница", NEVE, 0),
-  place(10, "Коридор", ARKE, 0), place(11, "Коридор", EIKON, 0), place(12, "Коридор", EIKON, 0),
-  place(13, "Ванная", NEVE, 0), place(14, "Ванная", EIKON, 0), place(15, "Ванная", EIKON, 0),
+  xplace(2, "Холл", EIKON, 1), xplace(1, "Холл", EIKON, 0), xplace(3, "Холл", EIKON, 0),
+  xplace(4, "Лестница", NEVE, 0), xplace(5, "Лестница", NEVE, 0), xplace(6, "Лестница", NEVE, 0),
+  xplace(10, "Коридор", ARKE, 0), xplace(11, "Коридор", EIKON, 0), xplace(12, "Коридор", EIKON, 0),
+  xplace(13, "Ванная", NEVE, 0), xplace(14, "Ванная", EIKON, 0), xplace(15, "Ванная", EIKON, 0),
   place(1, "Кухня", EIKON, 1), place(7, "", ARKE, 0), place(8, "Спальня", ARKE, 0)
 ];
 /* Детерминированные перестановки: обратная, циклический сдвиг и «через одного». */
@@ -349,25 +353,30 @@ test("каталог видит ОДИН И ТОТ ЖЕ ДИАЛОГ: те же 
   assert.deepEqual(base, expected);
 });
 
-test("★ место управления — ПОСТ: клавиши одной рамки это выключатели, те же клавиши по постам — проходная", () => {
-  /* Правило владельца 13.09: проходная существует только МЕЖДУ постами. Одни и те же пять клавиш
-     «Кухня» дают ПЯТЬ ВЫКЛЮЧАТЕЛЕЙ в одной рамке и переключатели+инверторы, когда разнесены по
-     пяти постам. Раньше счёт шёл по клавишам, и рамка из пяти клавиш требовала проходную из пяти
-     точек внутри одного поста — неверная смета в обе стороны (см. HANDOFF 13.09). */
-  const inOnePost = [0, 1, 2, 3, 4].map(i => place(1, "Кухня", EIKON, i));   /* пост 1, пять клавиш */
-  const one = plan({ scheme: "classic", places: inOnePost }, deps);
-  assert.equal(one.groups[0].placeCount, 1, "пять клавиш в одном посту — ОДНО место управления");
+test("★ проходная задаётся только № проходной: без номера 5 клавиш — выключатели, с номером — 5 мест", () => {
+  /* Единое правило (решения 17.12 и 19.12): без № проходной название «Кухня» клавиши не связывает —
+     пять клавиш в одной рамке (как и в пяти постах) дают пять обычных выключателей. С общим № проходной
+     каждая клавиша становится отдельным местом управления — и внутри одной рамки, и между постами. */
+  const inOnePostNoCross = [0, 1, 2, 3, 4].map(i => place(1, "Кухня", EIKON, i));
+  const one = plan({ scheme: "classic", places: inOnePostNoCross }, deps);
+  assert.equal(one.groups.length, 5, "без № проходной каждая клавиша — отдельная группа-выключатель");
+  one.groups.forEach(g => assert.equal(g.placeCount, 1));
   assert.deepEqual(codes(one), ["20001.0", "20001.0", "20001.0", "20001.0", "20001.0"]);
   assert.deepEqual(one.totals, { switch: 5, changeover: 0, inverter: 0, button: 0 });
   assert.equal(one.missingTotal, 0);
 
-  const acrossPosts = [1, 2, 3, 4, 5].map(n => place(n, "Кухня", EIKON, 0));   /* те же пять — по постам */
+  const inOnePostCross = [0, 1, 2, 3, 4].map(i => xplace(1, "Кухня", EIKON, i));
+  const oneCross = plan({ scheme: "classic", places: inOnePostCross }, deps);
+  assert.equal(oneCross.groups[0].placeCount, 5, "с общим № проходной 5 клавиш в одной рамке — 5 мест");
+  assert.deepEqual(codes(oneCross), ["20005.0", "20005.0", "20013.0", "20013.0", "20013.0"]);
+
+  const acrossPosts = [1, 2, 3, 4, 5].map(n => xplace(n, "Кухня", EIKON, 0));
   const many = plan({ scheme: "classic", places: acrossPosts }, deps);
-  assert.equal(many.groups[0].placeCount, 5, "пять постов — пять мест управления");
+  assert.equal(many.groups[0].placeCount, 5, "пять постов с общим № проходной — пять мест управления");
   assert.deepEqual(codes(many), ["20005.0", "20005.0", "20013.0", "20013.0", "20013.0"]);
   assert.deepEqual(many.totals, { switch: 0, changeover: 2, inverter: 3, button: 0 });
 
-  /* Раскладка воспроизводима при перестановке входа: единица счёта — пост, порядок канонический. */
+  /* Раскладка воспроизводима при перестановке входа: порядок канонический. */
   const base = plan({ scheme: "classic", places: acrossPosts }, deps);
   Object.entries(PERMUTATIONS).forEach(([name, permute]) => {
     assert.deepEqual(fingerprint(plan({ scheme: "classic", places: permute(acrossPosts) }, deps)),
@@ -375,29 +384,28 @@ test("★ место управления — ПОСТ: клавиши одно�
   });
 });
 
-test("роль раздаётся ПОСТУ, а не клавише: клавиши одного поста — одна роль, инвертор на последнем посту", () => {
-  /* Место управления = пост. Клавиши одной рамки получают ОДНУ роль (нажимаются с одной точки), а
-     какой пост станет инвертором, решает канонический порядок ПОСТОВ, а не порядок входа. Подаём
-     задом наперёд: пост 1 с двумя клавишами, посты 2 и 3 по одной. */
+test("в проходной роли раздаются по каноническому порядку мест: две клавиши в посте 1 — места 1 и 2, посты 2 и 3 — инверторы", () => {
+  /* По решению владельца от 17.12 две разные клавиши одной рамки с общим № проходной — два
+     отдельных места управления. Подаём задом наперёд: пост 1 с двумя клавишами, посты 2 и 3 по одной. */
   const res = plan({ scheme: "classic", places: [
-    place(3, "Холл", EIKON, 0), place(2, "Холл", EIKON, 0),
-    place(1, "Холл", EIKON, 1), place(1, "Холл", EIKON, 0)
+    xplace(3, "Холл", EIKON, 0), xplace(2, "Холл", EIKON, 0),
+    xplace(1, "Холл", EIKON, 1), xplace(1, "Холл", EIKON, 0)
   ] }, deps);
   const at = (post, key) => res.places.find(p => p.postNumber === post && p.keyIndex === key);
-  assert.equal(at(1, 0).role, ROLES.CHANGEOVER);   /* пост 1 — первое место… */
-  assert.equal(at(1, 1).role, ROLES.CHANGEOVER);   /* …обе его клавиши несут одну роль */
-  assert.equal(at(2, 0).role, ROLES.CHANGEOVER);   /* пост 2 — второе место */
-  assert.equal(at(3, 0).role, ROLES.INVERTER);     /* пост 3 — третье, инвертор всегда здесь */
-  assert.equal(res.groups[0].placeCount, 3, "три ПОСТА — три места управления, хоть клавиш четыре");
-  assert.deepEqual(res.places.map(p => p.placeNo), [3, 2, 1, 1]);   /* обе клавиши поста 1 — «место 1» */
-  assert.deepEqual(res.totals, { switch: 0, changeover: 3, inverter: 1, button: 0 });
+  assert.equal(at(1, 0).role, ROLES.CHANGEOVER);   /* пост 1, клавиша 0 — место 1 */
+  assert.equal(at(1, 1).role, ROLES.CHANGEOVER);   /* пост 1, клавиша 1 — место 2 */
+  assert.equal(at(2, 0).role, ROLES.INVERTER);     /* пост 2 — место 3 (инвертор) */
+  assert.equal(at(3, 0).role, ROLES.INVERTER);     /* пост 3 — место 4 (инвертор) */
+  assert.equal(res.groups[0].placeCount, 4, "четыре клавиши с общим № проходной — четыре места");
+  assert.deepEqual(res.places.map(p => p.placeNo), [4, 3, 2, 1]);
+  assert.deepEqual(res.totals, { switch: 0, changeover: 2, inverter: 2, button: 0 });
 });
 
 test("место без номера поста уходит в КОНЕЦ цепи: инвертор достаётся ему, а не посту с плана", () => {
   /* «Пусто — в конец» решает деньги: перевернись правило, инвертор (42.33 €) уехал бы на пост
      с номером, а безадресное место получило бы переключатель (25.79 €). */
-  const at = n => ({ postId: "p" + n, postNumber: n, keyIndex: 0, series: EIKON, group: "Холл" });
-  const noPost = { keyIndex: 0, series: EIKON, group: "Холл" };
+  const at = n => ({ postId: "p" + n, postNumber: n, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" });
+  const noPost = { keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" };
   const res = plan({ scheme: "classic", places: [noPost, at(1), at(2)] }, deps);
   assert.deepEqual(codes(res), ["20013.0", "20005.0", "20005.0"]);
   assert.deepEqual(res.places.map(p => p.placeNo), [3, 1, 2]);
@@ -408,14 +416,14 @@ test("порядок постов — по НОМЕРУ на плане, а не
   /* id поста — техническая строка (в проекте это uuid), номер — то, что человек видит на плане и
      в листе монтажника. Сортируй мы по id, инвертор (42.33 €) уезжал бы на пост, которому просто
      досталась «удачная» строка id, — а на плане он обязан стоять на третьем по счёту месте. */
-  const at = (id, number) => ({ postId: id, postNumber: number, keyIndex: 0, series: EIKON, group: "Холл" });
+  const at = (id, number) => ({ postId: id, postNumber: number, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" });
   const res = plan({ scheme: "classic", places: [at("z-9f", 1), at("a-01", 2), at("m-77", 3)] }, deps);
   assert.deepEqual(res.order, [0, 1, 2]);
   assert.deepEqual(codes(res), ["20005.0", "20005.0", "20013.0"]);
 });
 
 test("нет номеров постов — порядок задаёт id поста, и «p2» раньше «p10», как читает человек", () => {
-  const byId = id => ({ postId: id, keyIndex: 0, series: EIKON, group: "Холл" });
+  const byId = id => ({ postId: id, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" });
   const res = plan({ scheme: "classic", places: [byId("p10"), byId("p2"), byId("p1")] }, deps);
   assert.deepEqual(res.order, [2, 1, 0]);
   assert.deepEqual(res.places.map(p => [p.postId, p.code]),
@@ -605,8 +613,8 @@ test("сравнение значений ключа ТРАНЗИТИВНО: с�
 test("несколько групп в проекте считаются независимо, в том числе внутри одного поста", () => {
   const res = plan({ scheme: "classic", places: [
     place(1, "Кухня", EIKON, 0),      /* двухклавишный пост: две разные группы */
-    place(1, "Холл", EIKON, 1),
-    place(2, "Холл"),                 /* холл — с двух мест */
+    xplace(1, "Холл", EIKON, 1),
+    xplace(2, "Холл"),                 /* холл — с двух мест по № проходной */
     place(3, "Спальня")               /* спальня — с одного */
   ] }, deps);
   assert.deepEqual(codes(res), ["20001.0", "20005.0", "20005.0", "20001.0"]);
@@ -618,7 +626,7 @@ test("несколько групп в проекте считаются нез�
 
 test("разные серии клавиш в одном проекте — механизм своей серии у каждой", () => {
   const res = plan({ scheme: "classic", places: [
-    place(1, "Кухня", EIKON), place(2, "Спальня", ARKE), place(3, "Холл", ARKE), place(4, "Холл", ARKE)
+    place(1, "Кухня", EIKON), place(2, "Спальня", ARKE), xplace(3, "Холл", ARKE), xplace(4, "Холл", ARKE)
   ] }, deps);
   assert.deepEqual(codes(res), ["20001.0", "19001.0", "19005.0", "19005.0"]);
 });
@@ -703,8 +711,8 @@ test("много клавиш без группы: ни одного пробе�
 
 test("пробелы каталога схлопываются по группам: две группы — две записи, а не четыре", () => {
   const res = plan({ scheme: "classic", places: [
-    place(1, "Холл", NEVE), place(2, "Холл", NEVE), place(3, "Холл", NEVE), place(4, "Холл", NEVE),
-    place(5, "Лестница", NEVE), place(6, "Лестница", NEVE), place(7, "Лестница", NEVE)
+    xplace(1, "Холл", NEVE), xplace(2, "Холл", NEVE), xplace(3, "Холл", NEVE), xplace(4, "Холл", NEVE),
+    xplace(5, "Лестница", NEVE), xplace(6, "Лестница", NEVE), xplace(7, "Лестница", NEVE)
   ] }, deps);
   const notInSeries = res.gaps.filter(g => g.kind === GAPS.NOT_IN_SERIES);
   assert.deepEqual(notInSeries.map(g => g.groupLabel), ["Холл", "Лестница"]);
@@ -799,7 +807,7 @@ test("дубль ловится и по НОМЕРУ поста, когда id �
 test("пустой id поста — это НЕ адрес: два таких места не считаются одним и тем же", () => {
   /* postId «» у двух разных постов сделал бы их одним постом, и второе место ушло бы в дубли —
      тот же ложный дубль, только через пустую строку. */
-  const bare = () => ({ postId: "", keyIndex: 0, series: EIKON, group: "Холл" });
+  const bare = () => ({ postId: "", keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" });
   const res = plan({ scheme: "classic", places: [bare(), bare()] }, deps);
   assert.deepEqual(res.duplicates, []);
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);
@@ -808,21 +816,19 @@ test("пустой id поста — это НЕ адрес: два таких �
 /* ─────────────────── схема с реле ─────────────────── */
 
 test("реле: на каждом месте кнопка ХХ008.0, на группу — одно реле", () => {
-  const res = plan({ scheme: "relay", places: [place(1, "Холл"), place(2, "Холл"), place(3, "Кухня")] }, deps);
+  const res = plan({ scheme: "relay", places: [xplace(1, "Холл"), xplace(2, "Холл"), place(3, "Кухня")] }, deps);
   assert.deepEqual(codes(res), ["20008.0", "20008.0", "20008.0"]);
   assert.deepEqual(roles(res), [ROLES.BUTTON, ROLES.BUTTON, ROLES.BUTTON]);
   assert.deepEqual(res.relays.map(r => [r.groupLabel, r.buttonCount, r.count]), [["Холл", 2, 1], ["Кухня", 1, 1]]);
   assert.equal(res.relayTotal, 2);
 });
 
-test("реле: кнопки и реле считаются по КЛАВИШАМ, а не по местам управления (постам)", () => {
+test("реле: кнопки и реле считаются по КЛАВИШАМ, в том числе в одной рамке с общим № проходной", () => {
   /* Кнопку монтируют на КАЖДУЮ клавишу и заводят на реле, поэтому buttonCount и число реле —
-     по клавишам, а не по постам. Пять клавиш «Холл» в ОДНОМ посту — это одно место управления
-     (нажимаются с одной точки), но пять кнопок и, по ceil(5/4), ДВА реле. Считай мы реле от числа
-     мест (posts=1), вышло бы одно реле — молча заниженная смета «Реле». Числа подобраны так, что
-     «по клавишам» (5→2 реле) и «по постам» (1→1 реле) РАСХОДЯТСЯ. */
-  const res = plan({ scheme: "relay", places: [0, 1, 2, 3, 4].map(i => place(1, "Холл", EIKON, i)) }, deps);
-  assert.equal(res.groups[0].placeCount, 1, "пять клавиш одной рамки — ОДНО место управления");
+     по клавишам: пять клавиш с общим № проходной «Холл» в одном посту дают 5 мест, 5 кнопок и
+     ceil(5/4) = ДВА реле. */
+  const res = plan({ scheme: "relay", places: [0, 1, 2, 3, 4].map(i => xplace(1, "Холл", EIKON, i)) }, deps);
+  assert.equal(res.groups[0].placeCount, 5, "пять клавиш с общим № проходной — 5 мест управления");
   assert.equal(res.relays[0].buttonCount, 5, "кнопок пять — по числу клавиш, а не постов");
   assert.equal(res.relays[0].count, 2, "ceil(5/4) = два реле; по одному посту вышло бы одно");
   assert.equal(res.relayTotal, 2);
@@ -842,7 +848,7 @@ test("реле: до 4 кнопок на реле — 4 места это одн
   assert.equal(relayCount(5), 2);
   assert.equal(relayCount(9), 3);
   assert.equal(relayCount(0), 0);
-  const five = plan({ scheme: "relay", places: [1, 2, 3, 4, 5].map(n => place(n, "Холл")) }, deps);
+  const five = plan({ scheme: "relay", places: [1, 2, 3, 4, 5].map(n => xplace(n, "Холл")) }, deps);
   assert.equal(five.relays[0].buttonCount, 5);
   assert.equal(five.relays[0].count, 2);
   /* Кнопка всё равно на КАЖДОМ месте — число мест на механизм не влияет. */
@@ -858,7 +864,7 @@ test("реле считается от ЧИСЛА МЕСТ, а не от чис�
      Пробел сделан на переходе через MAX_BUTTONS_PER_RELAY намеренно: тогда подмена видна не в
      кнопках (там она очевидна), а именно в ЧИСЛЕ РЕЛЕ. */
   const at = (n, series) =>
-    ({ postId: "p" + n, postNumber: n, keyIndex: 0, keyId: 900 + n, series, group: "Холл" });
+    ({ postId: "p" + n, postNumber: n, keyIndex: 0, keyId: 900 + n, series, group: "Холл", crossNo: "Холл" });
   const PLANA = ["Plana"];   /* серия существует, но голых механизмов Plana в фикстуре каталога нет */
   const res = plan({ scheme: "relay",
     places: [at(1, EIKON), at(2, EIKON), at(3, EIKON), at(4, EIKON), at(5, PLANA)] }, deps);
@@ -898,7 +904,7 @@ test("звонковые кнопки: кнопка на каждом месте
   /* Слова заказчика (письмо 16.09 §2): «Как с реле, считаем кнопки, но сами реле не считаем».
      То есть звонковые кнопки — это «реле без реле»: те же кнопки на местах, но ни секции реле,
      ни пробела про артикул реле в документах нет вовсе. */
-  const res = plan({ scheme: "bell", places: [place(1, "Кухня"), place(2, "Кухня")] }, deps);
+  const res = plan({ scheme: "bell", places: [xplace(1, "Кухня"), xplace(2, "Кухня")] }, deps);
   assert.equal(res.supported, true, "схема описана — расчёт доступен");
   assert.equal(res.schemeLabel, "Звонковые кнопки");
   assert.deepEqual(codes(res), ["20008.0", "20008.0"], "на каждом месте кнопка ХХ008.0");
@@ -914,7 +920,7 @@ test("звонковые кнопки: кнопка на каждом месте
 test("звонковые кнопки и реле дают ОДИНАКОВЫЕ кнопки — различие только в реле", () => {
   /* Единственное различие схем — считаются ли реле (schemeCountsRelays). Кнопки, роли, итоги по
      кнопкам и подобранные механизмы у bell и relay совпадают побайтово; расходятся только relays. */
-  const places = [place(1, "Холл"), place(2, "Холл"), place(3, "Кухня")];
+  const places = [xplace(1, "Холл"), xplace(2, "Холл"), place(3, "Кухня")];
   const relay = plan({ scheme: "relay", places }, deps);
   const bell = plan({ scheme: "bell", places }, deps);
   assert.deepEqual(codes(bell), codes(relay));
@@ -1002,7 +1008,7 @@ test("нераспознанная схема: расчёта нет, свой �
 test("нет механизма роли в серии клавиши — честный null, а не механизм чужой серии", () => {
   /* Neve Up: среди голых механизмов инвертора нет (09013 — готовое изделие с клавишей,
      не механизм под отдельную клавишу), значит N≥3 на этой серии не считается. */
-  const res = plan({ scheme: "classic", places: [1, 2, 3].map(n => place(n, "Холл", NEVE)) }, deps);
+  const res = plan({ scheme: "classic", places: [1, 2, 3].map(n => xplace(n, "Холл", NEVE)) }, deps);
   assert.deepEqual(codes(res), ["09005.0.250", "09005.0.250", null]);
   assert.equal(res.places[2].role, ROLES.INVERTER);       /* роль известна… */
   assert.equal(res.places[2].product, null);              /* …а изделия нет */
@@ -1014,7 +1020,7 @@ test("нет механизма роли в серии клавиши — чес
 
 test("итоги: «нужно по схеме» и «фактически подобрано» считаются РАЗДЕЛЬНО", () => {
   /* Иначе смета получала бы строку «Инвертор ×1» без единого артикула за ней. */
-  const res = plan({ scheme: "classic", places: [1, 2, 3].map(n => place(n, "Холл", NEVE)) }, deps);
+  const res = plan({ scheme: "classic", places: [1, 2, 3].map(n => xplace(n, "Холл", NEVE)) }, deps);
   assert.deepEqual(res.totalsRequired, { switch: 0, changeover: 2, inverter: 1, button: 0 });
   assert.deepEqual(res.totals, { switch: 0, changeover: 2, inverter: 0, button: 0 });
   assert.deepEqual(res.groups[0].rolesRequired, { switch: 0, changeover: 2, inverter: 1, button: 0 });
@@ -1057,7 +1063,7 @@ test("сбой поиска по каталогу становится ПРОБ�
   let calls = 0;
   const boom = { findMechanism: () => { calls++; throw new Error("каталог не загружен"); } };
   let res;
-  assert.doesNotThrow(() => { res = plan({ scheme: "classic", places: [place(1, "Холл"), place(2, "Холл")] }, boom); });
+  assert.doesNotThrow(() => { res = plan({ scheme: "classic", places: [xplace(1, "Холл"), xplace(2, "Холл")] }, boom); });
   assert.deepEqual(codes(res), [null, null]);
   assert.equal(res.places[0].missingReason, GAPS.LOOKUP_FAILED);
   assert.equal(res.missingTotal, 2);
@@ -1088,7 +1094,7 @@ test("изделие БЕЗ АРТИКУЛА — не подобранное и�
   assert.deepEqual(res.totalsRequired, { switch: 1, changeover: 0, inverter: 0, button: 0 });
   const gap = res.gaps.find(g => g.kind === GAPS.NO_CODE);
   assert.ok(gap && gap.text.length > 0, "у пробела есть машиночитаемая причина и текст");
-  assert.equal(gap.groupKey, "кухня");
+  assert.equal(gap.groupLabel, "Кухня");
   assert.notEqual(GAPS.NO_CODE, GAPS.NOT_IN_SERIES, "«нашли без артикула» и «не нашли» — разные причины");
 });
 
@@ -1125,7 +1131,7 @@ test("РАЗРЕЖЕННЫЙ массив мест: дыра не теряетс
      так же молча (его собственный map/forEach дыру тоже пропустит), либо падал на places[1].code.
      Дыра — это место без данных: она получает собственную группу-выключатель (resolveGroup), но
      серии у неё нет → честный пробел NO_SERIES, а не молчаливая пропажа. */
-  const list = [place(1, "Кухня"), place(2, "Кухня"), place(3, "Кухня")];
+  const list = [xplace(1, "Кухня"), xplace(2, "Кухня"), xplace(3, "Кухня")];
   delete list[1];
   assert.equal(list.length, 3);
   assert.equal(Object.keys(list).length, 2, "массив действительно разреженный");
@@ -1148,7 +1154,7 @@ test("РАЗРЕЖЕННЫЙ массив мест: дыра не теряетс
 test("каталог спрашивается один раз на пару «роль + серия» — подстановка одинакова во всех постах", () => {
   let calls = 0;
   const counting = { findMechanism: args => { calls++; return findMechanism(args); } };
-  const res = plan({ scheme: "classic", places: [1, 2, 3, 4].map(n => place(n, "Холл")) }, counting);
+  const res = plan({ scheme: "classic", places: [1, 2, 3, 4].map(n => xplace(n, "Холл")) }, counting);
   assert.deepEqual(codes(res), ["20005.0", "20005.0", "20013.0", "20013.0"]);
   assert.equal(calls, 2);   /* переключатель и инвертор — по одному запросу на роль */
 });
@@ -1177,16 +1183,18 @@ test("схема по умолчанию — классическая: стар�
    в его расчётах посты-выключатели пронумерованы «В15», «В17» … «В24» (эталон «Расчёт розеток»). */
 const letterPost = (postNumber, group, series = EIKON, keyIndex = 0) =>
   ({ postNumber, keyIndex, series, group });
+const xletterPost = (postNumber, crossNo, series = EIKON, keyIndex = 0, group = crossNo) =>
+  ({ postNumber, keyIndex, series, group, crossNo });
 
 test("буквенный номер поста сортируется осмысленно и не теряется", () => {
   /* Пока номер поста читался разобранным ЧИСЛОМ (Number("В15") = NaN), он молча выпадал из ключа
      сортировки, а место оставалось в выдаче: роли раздавались по порядку ВХОДА, и инвертор за
      42.33 € доставался от вызова к вызову РАЗНЫМ физическим постам. */
   assert.equal(LG.postNumberOf({ postNumber: "В15" }), "В15");
-  const hall = ["В24", "В15", "В17"].map(n => letterPost(n, "Холл"));
+  const hall = ["В24", "В15", "В17"].map(n => xletterPost(n, "Холл"));
   assert.deepEqual(LG.canonicalOrder(hall).map(i => hall[i].postNumber), ["В15", "В17", "В24"]);
   /* Цифры внутри строки разбираются: «В2» раньше «В10», как читает человек по плану. */
-  const decade = ["В10", "В2", "В9"].map(n => letterPost(n, "Холл"));
+  const decade = ["В10", "В2", "В9"].map(n => xletterPost(n, "Холл"));
   assert.deepEqual(LG.canonicalOrder(decade).map(i => decade[i].postNumber), ["В2", "В9", "В10"]);
   [hall, hall.slice().reverse(), [hall[1], hall[2], hall[0]]].forEach(places => {
     const res = plan({ scheme: "classic", places }, deps);
@@ -1201,7 +1209,7 @@ test("буквенный номер поста сортируется осмыс
 });
 
 test("номера постов: числовые раньше буквенных, порядок не зависит от входа", () => {
-  const mixed = [letterPost("В15", "Холл"), letterPost(2, "Холл"), letterPost(1, "Холл")];
+  const mixed = [xletterPost("В15", "Холл"), xletterPost(2, "Холл"), xletterPost(1, "Холл")];
   assert.deepEqual(LG.canonicalOrder(mixed).map(i => mixed[i].postNumber), [1, 2, "В15"]);
   [mixed, mixed.slice().reverse(), [mixed[1], mixed[2], mixed[0]]].forEach(places => {
     const res = plan({ scheme: "classic", places }, deps);
@@ -1214,9 +1222,9 @@ test("проект с буквенной нумерацией постов сч�
   /* Тот самый проект заказчика: буквенные номера, внутренних id нет. Слепок берём по адресу
      места, а не по позиции во входном списке, — иначе тест проверял бы сам порядок вызова. */
   const LETTERS = [
-    letterPost("В15", "Холл"), letterPost("В17", "Холл"), letterPost("В24", "Холл"),
-    letterPost("В16", "Коридор", ARKE), letterPost("В18", "Коридор", EIKON),
-    letterPost("В2", "Кухня"), letterPost("В10", "Кухня"), letterPost("В9", "Спальня")
+    xletterPost("В15", "Холл"), xletterPost("В17", "Холл"), xletterPost("В24", "Холл"),
+    xletterPost("В16", "Коридор", ARKE), xletterPost("В18", "Коридор", EIKON),
+    xletterPost("В2", "Кухня"), xletterPost("В10", "Кухня"), letterPost("В9", "Спальня")
   ];
   const snapshot = res => ({
     sum: sum(res), totals: res.totals, missingTotal: res.missingTotal,
@@ -1277,7 +1285,8 @@ test("адрес поста: id СИЛЬНЕЕ номера — правило �
      номеру с плана, а опознавать пост — по id. */
   assert.deepEqual(same.groups[0].posts, [{ id: "p1", number: 1, placeCount: 1 }]);
 
-  const twins = plan({ scheme: "classic", places: [at("p1", 7), at("p2", 7)] }, deps);
+  const atX = (postId, postNumber) => ({ postId, postNumber, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" });
+  const twins = plan({ scheme: "classic", places: [atX("p1", 7), atX("p2", 7)] }, deps);
   assert.deepEqual(twins.duplicates, [], "разные id при одном номере — ДВА поста, а не дубль");
   assert.equal(twins.groups[0].placeCount, 2);
   assert.deepEqual(codes(twins), ["20005.0", "20005.0"]);
@@ -1305,8 +1314,8 @@ test("место без адреса поста НЕ заводит в груп�
      адреса — это не пост, а неизвестность, и запись { id: null, number: null } собрала бы в себя
      все безадресные места группы, показав монтажнику пост, которого на плане нет. Само место при
      этом из расчёта не выпадает — оно законное, просто адрес его неизвестен. */
-  const at = { postId: "p1", postNumber: 1, keyIndex: 0, series: EIKON, group: "Холл" };
-  const noPost = { keyIndex: 0, series: EIKON, group: "Холл" };
+  const at = { postId: "p1", postNumber: 1, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" };
+  const noPost = { keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" };
   const res = plan({ scheme: "classic", places: [at, noPost, noPost] }, deps);
   assert.equal(res.groups[0].placeCount, 3, "безадресные места остаются местами управления");
   assert.deepEqual(res.groups[0].posts, [{ id: "p1", number: 1, placeCount: 1 }]);
@@ -1317,8 +1326,8 @@ test("пустой id поста не склеивает ДВА РАЗНЫХ п�
      становились ОДНИМ постом с двумя местами — ложный дубль, запрещённый модулем всюду. Лист
      монтажника после такого показал бы два механизма в одном посту. */
   const reg = buildRegistry([
-    { postId: "", postNumber: 1, keyIndex: 0, series: EIKON, group: "Холл" },
-    { postId: "   ", postNumber: 2, keyIndex: 0, series: EIKON, group: "Холл" }
+    { postId: "", postNumber: 1, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" },
+    { postId: "   ", postNumber: 2, keyIndex: 0, series: EIKON, group: "Холл", crossNo: "Холл" }
   ]);
   assert.equal(reg.groups[0].placeCount, 2);
   assert.deepEqual(reg.groups[0].posts,
@@ -1331,7 +1340,7 @@ test("пост, переданный только номером, в реест�
      (а у заказчика посты именно такие) оставался с пустым списком постов, и лист монтажника не
      знал, в каком посту стоит механизм. */
   const reg = buildRegistry([
-    letterPost("В15", "Холл"), letterPost("В15", "Холл", EIKON, 1), letterPost("В17", "Холл")
+    xletterPost("В15", "Холл"), xletterPost("В15", "Холл", EIKON, 1), xletterPost("В17", "Холл")
   ]);
   assert.deepEqual(reg.groups[0].posts,
     [{ id: null, number: "В15", placeCount: 2 }, { id: null, number: "В17", placeCount: 1 }]);
@@ -1344,14 +1353,14 @@ test("запись поста принадлежит СВОЕЙ группе: д
      каждой группы он свой — со СВОИМ числом мест. Одна запись на две группы дала бы в листе
      монтажника «в посту 1 два места группы Кухня» там, где место одно, и столько же у «Холла». */
   const reg = buildRegistry([
-    place(1, "Кухня", EIKON, 0), place(1, "Холл", EIKON, 1), place(2, "Холл", EIKON, 0)
+    place(1, "Кухня", EIKON, 0), xplace(1, "Холл", EIKON, 1), xplace(2, "Холл", EIKON, 0)
   ]);
-  assert.deepEqual(reg.byKey.get("кухня").posts, [{ id: "p1", number: 1, placeCount: 1 }]);
-  assert.deepEqual(reg.byKey.get("холл").posts,
+  assert.deepEqual(reg.groups.find(g => g.label === "Кухня").posts, [{ id: "p1", number: 1, placeCount: 1 }]);
+  assert.deepEqual(reg.byKey.get(LG.crossGroupKey("Холл")).posts,
     [{ id: "p1", number: 1, placeCount: 1 }, { id: "p2", number: 2, placeCount: 1 }]);
   /* И в результате плана — то же самое: посты групп считаются раздельно. */
   const res = plan({ scheme: "classic", places: [
-    place(1, "Кухня", EIKON, 0), place(1, "Холл", EIKON, 1), place(2, "Холл", EIKON, 0)
+    place(1, "Кухня", EIKON, 0), xplace(1, "Холл", EIKON, 1), xplace(2, "Холл", EIKON, 0)
   ] }, deps);
   assert.deepEqual(res.groups.map(g => [g.label, g.posts.map(p => [p.id, p.placeCount])]),
     [["Кухня", [["p1", 1]]], ["Холл", [["p1", 1], ["p2", 1]]]]);
@@ -1370,8 +1379,8 @@ test("объект и массив в адресе места — это НЕ а
   assert.equal(LG.keyIndexOf({ keyIndex: "2" }), 2);
   assert.equal(LG.identityOf({ postId: {}, keyIndex: 0 }), null);
   const res = plan({ scheme: "classic", places: [
-    { postId: {}, keyIndex: [], series: EIKON, group: "Холл" },
-    { postId: {}, keyIndex: [], series: EIKON, group: "Холл" }
+    { postId: {}, keyIndex: [], series: EIKON, group: "Холл", crossNo: "Холл" },
+    { postId: {}, keyIndex: [], series: EIKON, group: "Холл", crossNo: "Холл" }
   ] }, deps);
   assert.deepEqual(res.duplicates, []);
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);   /* два места, а не место и «дубль» */
@@ -1472,9 +1481,9 @@ test("кэш всё ещё кэширует: тот же набор серий �
   let calls = 0;
   const counting = { findMechanism: args => { calls++; return findMechanism(args); } };
   const res = plan({ scheme: "classic", places: [
-    { postId: "p1", postNumber: 1, keyIndex: 0, series: ["Eikon Evo", "Eikon Exe"], group: "Холл" },
+    { postId: "p1", postNumber: 1, keyIndex: 0, series: ["Eikon Evo", "Eikon Exe"], group: "Холл", crossNo: "Холл" },
     { postId: "p2", postNumber: 2, keyIndex: 0, series: ["Eikon Exe", " Eikon  Evo ", "Eikon Exe"],
-      group: "Холл" }
+      group: "Холл", crossNo: "Холл" }
   ] }, counting);
   assert.equal(calls, 1);
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);
@@ -1527,8 +1536,8 @@ test("РЕГИСТР СЕРИЙ: каталогу, который регистр
   let calls = 0;
   const counting = { findMechanism: args => { calls++; return findMechanism(args); } };
   const places = [
-    { postId: "p1", postNumber: 1, keyIndex: 0, series: ["Eikon Evo"], group: "Холл" },
-    { postId: "p2", postNumber: 2, keyIndex: 0, series: ["EIKON EVO"], group: "Холл" }
+    { postId: "p1", postNumber: 1, keyIndex: 0, series: ["Eikon Evo"], group: "Холл", crossNo: "Холл" },
+    { postId: "p2", postNumber: 2, keyIndex: 0, series: ["EIKON EVO"], group: "Холл", crossNo: "Холл" }
   ];
   const res = plan({ scheme: "classic", places }, counting);
   assert.equal(calls, 2, "разные написания — разные вопросы");
@@ -1612,7 +1621,7 @@ test("невидимые символы в имени группы не разв
   assert.equal(normalizeGroup("Кухня" + BOM), "Кухня");
   assert.equal(LG.groupKeyOf("Кух" + ZWSP + "ня"), LG.groupKeyOf("кухня"));
   const res = plan({ scheme: "classic",
-    places: [place(1, "Кух" + ZWSP + "ня"), place(2, "Кухня" + SOFT_HYPHEN)] }, deps);
+    places: [xplace(1, "Кух" + ZWSP + "ня"), xplace(2, "Кухня" + SOFT_HYPHEN)] }, deps);
   assert.equal(res.groups.length, 1);
   assert.equal(res.groups[0].placeCount, 2);
   assert.equal(res.groups[0].label, "Кухня", "печатается имя без невидимок");
@@ -1626,7 +1635,7 @@ test("разложенные «ё» и «й» — та же группа: имя
   assert.equal(normalizeGroup("Св" + "е" + DIAERESIS + "т"), "Свёт");
   assert.equal(LG.groupKeyOf("Ма" + "и" + BREVE + "ка"), LG.groupKeyOf("Майка"));
   const res = plan({ scheme: "classic",
-    places: [place(1, "Св" + "е" + DIAERESIS + "т"), place(2, "Свёт")] }, deps);
+    places: [xplace(1, "Св" + "е" + DIAERESIS + "т"), xplace(2, "Свёт")] }, deps);
   assert.equal(res.groups.length, 1);
   assert.equal(res.groups[0].placeCount, 2);
   assert.deepEqual(codes(res), ["20005.0", "20005.0"]);

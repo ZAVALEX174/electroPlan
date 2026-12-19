@@ -531,25 +531,30 @@ function renderTemplates(){
   /* Миниатюра — то же собранное изделие, что в конструкторе (единая EPPostImage): рамка,
      разделение на посты/импосты и модули. Раньше здесь была россыпь иконок механизмов —
      по замечанию владельца «нет получившегося полного изображения рамки и модулей». */
-  list.innerHTML=templates.map(t=>{
-    /* Бейдж — занятость модулей рамки (тот же расчёт, что в конструкторе: занятые модули
-       mechanismModulesTotal из ёмкости накладки frameSlotCount), а НЕ число механизмов.
-       Раньше показывали placeWord(число механизмов) — «2 места» рядом с авто-именем «Пост на
-       3 модуля» читалось как противоречие/счётчик размещений. Рамки может не быть (битый
-       шаблон из старого проекта) — тогда честно показываем только занятые модули, без
-       выдуманного «из N», а совсем пустой пост помечаем словом, а не «0 из 0». */
+  const cardHtml=t=>{
     const cap=frameSlotCount(frameProduct(t.frameId));
     const used=mechanismModulesTotal(t.mechanismIds);
     const badge=cap?`Занято ${used} из ${cap}`:(used?moduleWord(used):"пустой пост");
     return `<div class="library-card">
     <div class="library-title"><strong>${esc(t.name)}</strong><span>${esc(badge)}</span></div>
     <div class="library-thumb">${assembledPostHtml(t,{size:"sm"})}</div>
-    <div class="library-actions"><button class="place" data-place-template="${t.id}">Разместить</button><button data-edit-template="${t.id}">✎</button><button data-delete-template="${t.id}">×</button></div>
+    <div class="library-actions"><button class="place" data-place-template="${t.id}" title="Клик на плане — 1 пост · Shift+клик — серия · Esc — выход">Разместить</button><button data-edit-template="${t.id}" title="Редактировать шаблон">✎</button><button data-delete-template="${t.id}" title="Удалить шаблон">×</button></div>
   </div>`;
-  }).join("");
+  };
+  if(typeof EPPostLibrary!=="undefined"&&EPPostLibrary){
+    const groups=EPPostLibrary.groupTemplates(templates,{frameProduct,productSeries:EPCatalog.productSeries,productFacingValues:EPCatalog.productFacingValues});
+    const collapsed=EPPostLibrary.readCollapsed(typeof EPPrefs!=="undefined"?EPPrefs:null);
+    list.innerHTML=EPPostLibrary.renderGroupsHtml(groups,{collapsed,renderCard:cardHtml,esc});
+    document.querySelectorAll("[data-lib-toggle]").forEach(b=>b.onclick=()=>{
+      EPPostLibrary.toggleCollapsed(typeof EPPrefs!=="undefined"?EPPrefs:null,b.dataset.libToggle);
+      renderTemplates();
+    });
+  }else{
+    list.innerHTML=templates.map(cardHtml).join("");
+  }
   document.querySelectorAll("[data-place-template]").forEach(b=>b.onclick=()=>{
     state.pending={type:"post",templateId:b.dataset.placeTemplate};canvas.classList.add("placing");
-    updateStatus("Кликните на плане для размещения готового поста");
+    updateStatus("Клик на плане — 1 пост · Shift+клик — серия · Esc — выход");
   });
   document.querySelectorAll("[data-edit-template]").forEach(b=>b.onclick=()=>openPostBuilder({templateId:b.dataset.editTemplate}));
   document.querySelectorAll("[data-delete-template]").forEach(b=>b.onclick=async()=>{
@@ -1149,6 +1154,7 @@ function getObjectsInRoom(roomId){
 function renderAll(){
   recalculateRoomAssignments();
   renderDevices();renderPosts();renderRooms();drawWalls();drawRoomLines();renderGroupLinks();renderFloorLighting();
+  if(typeof postCompare!=="undefined"&&postCompare)postCompare.render();
   scheduleSave();   /* renderAll идёт после каждой правки состояния — точка автосохранения */
 }
 /* ⚠️ ЕДИНАЯ ТОЧКА «НАСТРОЙКА ПРОЕКТА ИЗМЕНИЛАСЬ». Обработчик настройки пишет значение
@@ -1429,8 +1435,8 @@ function postGroupsPropHtml(post){
       +`<b>${main}</b>${extra}</div>`;
   }).join("");
   return `<div class="post-groups"><div class="post-groups-head">Группы света</div>${rows}`
-    +`<small class="prop-hint">Проходную задаёт НОМЕР: одинаковый номер у мест управления разных постов свяжет их в одну проходную. `
-    +`Имя группы — только для документов. Без номера место — обычный выключатель; номер, имя и механизм задаются в конструкторе: «Редактировать».</small></div>`;
+    +`<small class="prop-hint">Проходную задаёт № проходной: одинаковый номер связывает клавиши по всему проекту — в одной рамке, разных комнатах и на разных этажах. `
+    +`Название («Группа света») используется только для подписи и документов. Без номера клавиша — обычный выключатель (если механизм не выбран вручную).</small></div>`;
 }
 function renderFloorLighting(){
   EPFloorLighting.render({state,nav:$("floorLightNav"),canvas,keySlotKind,
@@ -1535,6 +1541,10 @@ function renderProperties(){
        пользователем (для подписи «свой»); curWall — фактически действующий (свой либо solid). */
     const ownWall=p.wallType==="solid"||p.wallType==="hollow";
     const curWall=EPPosts.postWallType(p,"solid");
+    const hasCompare=typeof postCompare!=="undefined"&&postCompare;
+    const pinned=hasCompare&&postCompare.isPinned(p.id);
+    const relatedIds=hasCompare?postCompare.getRelated(p):[];
+    const compareRow=hasCompare?`<div class="property-compare-actions"><button class="btn ghost small" id="pinPostBtn" type="button" title="Закрепить или снять карточку для сравнения (или Shift+клик по посту)">${pinned?"Открепить":"Закрепить"}</button>${relatedIds.length>1?`<button class="btn ghost small" id="compareRelatedBtn" type="button" title="Закрепить карточки всех постов этой проходной группы">Сравнить связанные (${relatedIds.length})</button>`:""}</div>`:"";
     props.innerHTML=`<label>Пост<input value="${esc(postNumberLabel(p))}" disabled></label>
     <label>Комната<input value="${esc(room?.name||"Не назначена")}" disabled></label>
     <label>Механизмов / коробок<input value="${p.mechanismIds.length} / ${comp.boxCount}" disabled></label>
@@ -1548,8 +1558,10 @@ function renderProperties(){
     ${sensorSummary?`<label>Термодатчик<input value="${esc(sensorSummary.text)}" disabled></label>`:""}
     ${postGroupsPropHtml(p)}
     <label>Стоимость<input value="${moneyShown(postTotalCost(p,light))}" disabled></label>
-    <div class="property-actions"><button class="btn primary" id="editSelected">Редактировать</button><button class="btn ghost" id="removeSelected">Удалить</button></div>`;
+    <div class="property-actions"><button class="btn primary" id="editSelected">Редактировать</button><button class="btn ghost" id="removeSelected">Удалить</button></div>${compareRow}`;
     $("editSelected").onclick=()=>openPostBuilder({placedId:id});$("removeSelected").onclick=()=>removeEntity(kind,id);
+    if($("pinPostBtn"))$("pinPostBtn").onclick=()=>postCompare.togglePin(p.id);
+    if($("compareRelatedBtn"))$("compareRelatedBtn").onclick=()=>postCompare.pinRelated(p);
     /* Правка типа стены поста — тем же механизмом охвата, что и конструктор (savePostBuilder →
        askWallScope): охват спрашиваем ДО любых записей, пишем ЯВНО каждому адресату из
        EPPosts.wallTypeTargets, а вопрос задаём только когда однотипных больше одного.
@@ -2567,8 +2579,9 @@ function finishWallScope(scope){return wallScope().finishWallScope(scope)}
    его. */
 let _placeOnPostIcon=null;
 let _lastIconPlacement=null;
-function addPending(x,y){
+function addPending(x,y,opts){
   if(state.pending?.type!=="post")return;
+  const keepPending=!!(opts&&opts.keepPending);
   /* Снимаем «клик пришёлся на иконку поста» в локальную ДО любых выходов (блокировка накладки
      ниже делает return) и сбрасываем прошлую постановку: валидной её сделает только успешная
      постановка кликом по иконке. */
@@ -2604,7 +2617,12 @@ function addPending(x,y){
      комнаты null-room — нормальное исходное состояние, а не предупреждение на каждый
      добавленный объект. Комната есть и объект остался снаружи — предупреждение нужно. */
   const outside=EPRoomAssign.isOutsideRooms(created.roomId,state.rooms.length);
-  setTool("select");renderAll();renderSummary();
+  if(!keepPending)setTool("select");
+  renderAll();renderSummary();
+  if(keepPending){
+    canvas.classList.add("placing");
+    updateStatus("Серия: Shift+клик — следующий пост · обычный клик — последний · Esc — выход");
+  }
   if(room)toast(`Объект добавлен в комнату «${room.name}»`);
   else if(outside)toast("Объект размещён вне комнаты");
   if(created.roomId!=null&&typeof warnWallMismatch==="function")warnWallMismatch([created]);   /* К4в: пост в комнату с чужой стеной → предупреждение (только пост; typeof-гейт — для поведенческого стенда) */
@@ -3678,19 +3696,22 @@ function postsForGroupLinks(){
        идёт (одиночный выключатель линии не даёт). */
     const crosses=Array.isArray(p.keyCrossNumbers)?p.keyCrossNumbers:[];
     const names=Array.isArray(p.keyGroups)?p.keyGroups:[];
-    const seen=Object.create(null),groups=[];
+    const seenCross=Object.create(null),seenLabel=Object.create(null),groups=[];
     const upto=Math.max(crosses.length,names.length);
     for(let i=0;i<upto;i++){
       const crossKey=EPLightingGroups.crossGroupKey(crosses[i]);
       const name=EPLightingGroups.normalizeGroup(names[i]);
       if(crossKey){
-        if(seen[crossKey])continue;
-        seen[crossKey]=1;groups.push({key:crossKey,label:name||("Проходная № "+EPLightingGroups.normalizeGroup(crosses[i])),global:true});
+        if(seenCross[crossKey])continue;
+        seenCross[crossKey]=1;groups.push({key:crossKey,label:name||("Проходная № "+EPLightingGroups.normalizeGroup(crosses[i])),global:true});
         continue;
       }
-      const key=EPLightingGroups.groupKeyOf(names[i]);
-      if(!key||seen[key])continue;
-      seen[key]=1;groups.push({key,label:name});
+      /* Без № проходной связи-линии НЕТ (решение владельца 19.12): key пуст → groupChains линию
+         не рисует, а label остаётся для подписи под биркой на холсте и печатном плане. */
+      if(!name)continue;
+      const lk=EPLightingGroups.groupKeyOf(name);
+      if(!lk||seenLabel[lk])continue;
+      seenLabel[lk]=1;groups.push({key:"",label:name});
     }
     const o={number:p.number,x:p.x+POST_ICON_HALF,y:p.y+POST_ICON_HALF,room};
     /* Поле groups кладём, только когда группы есть, — прежний контракт spec (пост без групп его
@@ -4646,7 +4667,8 @@ const {makeDraggable,placePendingAtEvent,onSpaceKeydown,canvasPointer}=EPCanvasI
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms:()=>renderRooms(),renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,
-  updateObjectRoom,updateStatus,view,warnWallMismatch,zoomBy
+  updateObjectRoom,updateStatus,view,warnWallMismatch,zoomBy,
+  onPostShiftClick:id=>{if(typeof postCompare!=="undefined"&&postCompare)postCompare.togglePin(id)}
 });
 
 /* Подмена накладки готового поста под варианты отделки комнаты (К8а, И2) — js/postVariant.js. Поднимаем
@@ -4717,6 +4739,16 @@ const {syncPackMultiple}=EPPackMultiple.attach({$,EP_DATA,scheduleSave,renderSum
    чтобы второй копии правил не завелось. */
 EPClientBook.attach({$,EP_DATA,EPPrefs,applyTerms,esc,
   fillCustomer:src=>fillReqBlock("customer",EPDocRequisites.CUSTOMER_FIELDS,src)});
+
+/* Сравнение закреплённых карточек постов (Блок 4.1, EPPostCompare.attach). */
+const postCompare=EPPostCompare.attach({
+  $,state,canvas,esc,money,moneyShown,
+  postNumberLabel,postComposition,postTotalCost,
+  projectLighting,lightingRowsFor,assembledPostHtml,
+  selectEntity,openPostBuilder,
+  crossKeyOf:raw=>EPLightingGroups.crossGroupKey(raw),
+  onChange:()=>renderProperties()
+});
 
 const planUnderlayControls=EPPlanUnderlay.attach({$,apply:box=>{
   const target=EPFloorSettings.settings(state),placed=EPFloorSettings.worldBox(state,box);

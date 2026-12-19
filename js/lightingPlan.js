@@ -420,12 +420,14 @@ function resolveReplacement(query, products, deps) {
          послабление безопасно. В остальных (не-осевых) случаях fsg отсекает как прежде. */
       && (srcAxial || groupKey(fsgOf(item)) === fsg)
       && seriesMatch(seriesOf(source), seriesOf(item)));
-    if (found.length > 1 && srcVintage) {
-      const bySuffix = found.filter(item => {
+    if (srcVintage) {
+      /* Для Eikon Vintage 22004.xx ↔ 22008.xx всегда требуем точное совпадение суффикса отделки
+         независимо от числа кандидатов: при неполном прайсе (нет 22008.89) чужую отделку (.90)
+         подставлять нельзя. */
+      found = found.filter(item => {
         const parts = vintageToggleParts(item, seriesOf, codeOf);
-        return parts && parts.suffix === srcVintage.suffix;
+        return !!parts && parts.suffix === srcVintage.suffix;
       });
-      if (bySuffix.length) found = bySuffix;
     }
     return found;
   };

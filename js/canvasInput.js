@@ -55,7 +55,7 @@ const {
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms,renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,updateObjectRoom,
-  updateStatus,view,warnWallMismatch,zoomBy
+  updateStatus,view,warnWallMismatch,zoomBy,onPostShiftClick
 }=ctx;
 
 /* PointerEvent есть у всех браузеров нижней границы проекта (Chrome 80/FF 72/Safari 13.4).
@@ -126,7 +126,7 @@ function trackDrag(el,pointerId,onMove,onUp,onCancel){
 function makeDraggable(el,obj,kind){
   el.dataset.kind=kind;el.dataset.id=obj.id;
   let mode="idle",sx=0,sy=0,bx=0,by=0,stop=null,dragMap=null,switched=false,group=null;
-  function beginPress(clientX,clientY,pointerId,additive){
+  function beginPress(clientX,clientY,pointerId,additive,shift){
     /* В11 (решение владельца 03.10): в режиме размещения НИ ОДИН объект на холсте не перехватывает
        нажатие — ни табличка комнаты, ни иконка поста/элемента. Иначе нажатие выделило бы объект и
        начало его перенос, а при инструменте «Удалить» — удалило бы его (потеря данных), и пост в
@@ -137,6 +137,11 @@ function makeDraggable(el,obj,kind){
     if(state.pending)return;
     if(state.tool==="delete"){removeEntity(kind,obj.id);return}   /* в режиме удаления нажатие удаляет */
     if(spaceDown)return;   /* зажат пробел — жест забирает панорама холста, объект не трогаем */
+    /* Shift+клик по ПОСТУ — закрепление/снятие карточки для сравнения (Блок 4.1, решение владельца 19.12). */
+    if(shift&&!additive&&kind==="post"&&typeof onPostShiftClick==="function"){
+      onPostShiftClick(obj.id);
+      return;
+    }
     /* Ctrl(⌘)+клик по ПОСТУ — групповое выделение (Б5, ч.1): переключаем пост в наборе и ВЫХОДИМ,
        перенос не начинаем (решение владельца). Только для постов — устройства/комнаты в группу не
        входят, для них Ctrl игнорируем (падаем в обычный путь). Переключение/карточку/счётчик делает
@@ -285,10 +290,10 @@ function makeDraggable(el,obj,kind){
     el.addEventListener("pointerdown",e=>{
       if(!e.isPrimary||e.button>0)return;   /* основной указатель, левая кнопка/касание (средняя/правая — не сюда) */
       e.preventDefault();e.stopPropagation();
-      beginPress(e.clientX,e.clientY,e.pointerId,e.ctrlKey||e.metaKey);
+      beginPress(e.clientX,e.clientY,e.pointerId,e.ctrlKey||e.metaKey,e.shiftKey);
     });
   }else{
-    el.addEventListener("mousedown",e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();beginPress(e.clientX,e.clientY,null,e.ctrlKey||e.metaKey)});
+    el.addEventListener("mousedown",e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();beginPress(e.clientX,e.clientY,null,e.ctrlKey||e.metaKey,e.shiftKey)});
     /* касание (без Ctrl): рамка/набор пальцем не делаем (решение владельца) — модификатор всегда false */
     el.addEventListener("touchstart",e=>{const t=e.touches[0];if(!t)return;e.preventDefault();e.stopPropagation();beginPress(t.clientX,t.clientY,null,false)},{passive:false});
   }
@@ -308,7 +313,7 @@ function canvasEventPoint(e){
 function placePendingAtEvent(e){
   if(!state.pending)return;
   const p=canvasEventPoint(e);
-  addPending(p.x,p.y);
+  addPending(p.x,p.y,{keepPending:!!(e&&e.shiftKey)});
 }
 /* Готовность к панораме (курсор-подсказка «рука»): включаем, только пока не панорамируем уже. */
 function setPanReady(on){canvasScroll.classList.toggle("pan-ready",on&&!panning)}

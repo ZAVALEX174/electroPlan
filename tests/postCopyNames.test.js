@@ -185,9 +185,11 @@ test("(в) другая комната: имя у копии СОХРАНЕНО,
   assert.equal(eur(equipmentOf(w.state.posts, w.state.rooms) - before), 151.88);
 });
 
-test("(г) пара «Свет» (157.41+157.41) в ДРУГУЮ комнату → копии остаются парой 157.41+157.41, имена целы", () => {
+test("(г) пара «Свет» с № проходной (157.41+157.41) в ДРУГУЮ комнату → копии остаются проходной парой 157.41+157.41, имена целы", () => {
   const rooms = [{ id: "A", name: "101", x0: 0, x1: 500 }, { id: "B", name: "102", x0: 500, x1: 1000 }];
-  const w = makeStand({ posts: [svetPost("p1", 1, 100, ["Свет", "", ""]), svetPost("p2", 2, 200, ["Свет", "", ""])], rooms });
+  const p1 = Object.assign(svetPost("p1", 1, 100, ["Свет", "", ""]), { keyCrossNumbers: ["1", "", ""] });
+  const p2 = Object.assign(svetPost("p2", 2, 200, ["Свет", "", ""]), { keyCrossNumbers: ["1", "", ""] });
+  const w = makeStand({ posts: [p1, p2], rooms });
   const lightBefore = lightingFor(w.state.posts, w.state.rooms);
   assert.equal(eur(postTotalCost(w.state.posts[0], lightBefore)), 157.41, "исходная пара — переключатели 157.41");
   w.copy(["p1", "p2"]);
@@ -199,24 +201,22 @@ test("(г) пара «Свет» (157.41+157.41) в ДРУГУЮ комнату 
   copies.forEach(c => assert.equal(eur(postTotalCost(c, light)), 157.41, "копия — переключатель 157.41 (пара между собой)"));
 });
 
-test("(д) та же пара в ТУ ЖЕ комнату → исходные 157.41+157.41 не изменились, у копий имён нет", () => {
+test("(д) та же пара без номера в ТУ ЖЕ комнату → исходные 151.88+151.88 не изменились, у копий имён нет", () => {
   const rooms = [{ id: "A", name: "101", x0: 0, x1: 1000 }];
   const w = makeStand({ posts: [svetPost("p1", 1, 100, ["Свет", "", ""]), svetPost("p2", 2, 200, ["Свет", "", ""])], rooms });
   w.copy(["p1", "p2"]);
   w.paste({ x: 500, y: 112 });
   const light = lightingFor(w.state.posts, w.state.rooms);
   const src = w.state.posts.slice(0, 2), copies = w.state.posts.slice(2);
-  src.forEach(p => assert.equal(eur(postTotalCost(p, light)), 157.41, "исходные переключатели не изменились"));
+  src.forEach(p => assert.equal(eur(postTotalCost(p, light)), 151.88, "без номера обычные выключатели 151.88"));
   copies.forEach(c => assert.deepEqual(c.keyGroups, ["", "", ""], "у копий имён нет"));
 });
 
-test("(е) пара «Свет» из комнаты → копии ВНЕ комнат остаются парой (копии пачки не «уже стоящие»)", () => {
-  /* Исходные p1,p2 с именем «Свет» в комнате A. Копии садятся ВНЕ комнат (другое место, чем A) → имя
-     должно сохраниться, и копии образуют СВОЮ пару (157.41 каждая). Если бы правило считало копии одной
-     пачки «уже стоящими» (живая ссылка на state.posts вместо снимка до вставки), копии слиплись бы между
-     собой на месте «вне комнат» и имя у них бы снялось — пара распалась бы на два выключателя. */
+test("(е) пара «Свет» с № проходной из комнаты → копии ВНЕ комнат остаются парой 157.41", () => {
   const rooms = [{ id: "A", name: "101", x0: 0, x1: 500 }];
-  const w = makeStand({ posts: [svetPost("p1", 1, 100, ["Свет", "", ""]), svetPost("p2", 2, 300, ["Свет", "", ""])], rooms });
+  const p1 = Object.assign(svetPost("p1", 1, 100, ["Свет", "", ""]), { keyCrossNumbers: ["1", "", ""] });
+  const p2 = Object.assign(svetPost("p2", 2, 300, ["Свет", "", ""]), { keyCrossNumbers: ["1", "", ""] });
+  const w = makeStand({ posts: [p1, p2], rooms });
   w.copy(["p1", "p2"]);
   w.paste({ x: 800, y: 112 });   /* точка вне комнаты A ([0,500)) → копии вне комнат */
   const copies = w.state.posts.slice(2);

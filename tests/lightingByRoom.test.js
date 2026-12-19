@@ -31,8 +31,8 @@ const findMechanism = ({ role, series }) => LP.resolveMechanism({ role, series }
 const collect = posts => LP.collect(posts, { product, seriesOf, isKey });
 
 /* Пост с одной клавишей и одной группой — минимальное место управления. */
-const post = (id, roomId, group, number) => ({ id, number: number == null ? id : number, roomId,
-  mechanismIds: [KEY.id], keyGroups: [group] });
+const post = (id, roomId, group, number, crossNo) => ({ id, number: number == null ? id : number, roomId,
+  mechanismIds: [KEY.id], keyGroups: [group], ...(crossNo ? { keyCrossNumbers: [crossNo] } : {}) });
 
 /* Обёртка ровно как в app.js.lightingFor: карты пост→комната, комната→схема/подпись/ранг, дальше
    planByRooms. labelForPartition и orderForPartition повторяют проводку app.js (подпись комнаты и
@@ -78,27 +78,28 @@ test("две комнаты с разными схемами считаются 
   assert.equal(plan.relayTotal, 1);                      /* реле посчитано только у relay-комнаты */
 });
 
-test("одноимённые группы в разных комнатах — ДВЕ независимые группы", () => {
-  const rooms = [{ id: "A" }, { id: "B" }];   /* без своих схем → обе classic (схема проекта) */
-  /* «Кухня»: два места в комнате A, одно в комнате B. Одним проектом это был бы N=3
-     (2 переключателя + инвертор); по комнатам — N=2 в A (2 переключателя) и N=1 в B (выключатель). */
-  const posts = [post("a1", "A", "Кухня"), post("a2", "A", "Кухня"), post("b1", "B", "Кухня")];
+test("одноимённые группы без номера — независимые выключатели, с номером — проходная", () => {
+  const rooms = [{ id: "A" }, { id: "B" }];
+  const posts = [post("a1", "A", "Кухня", 1, "1"), post("a2", "A", "Кухня", 2, "1"), post("b1", "B", "Кухня", 3)];
   const plan = planByRoomsFor(posts, rooms, "classic");
-  const kitchen = plan.groups.filter(g => g.key === "кухня");
+  const kitchen = plan.groups.filter(g => g.label === "Кухня");
   assert.equal(kitchen.length, 2, "две отдельные группы «Кухня»");
   assert.deepEqual(kitchen.map(g => g.placeCount).sort(), [1, 2]);
-  assert.equal(plan.totals.changeover, 2, "две переключателя (комната A, N=2)");
-  assert.equal(plan.totals.switch, 1, "один выключатель (комната B, N=1)");
-  assert.equal(plan.totals.inverter, 0, "инвертора нет — группа по комнатам не набрала N=3");
+  assert.equal(plan.totals.changeover, 2, "два переключателя (проходная № 1, N=2)");
+  assert.equal(plan.totals.switch, 1, "один выключатель (комната B без номера, N=1)");
+  assert.equal(plan.totals.inverter, 0, "инвертора нет — группа не набрала N=3");
 });
 
-test("посты без комнаты считаются по схеме проекта", () => {
-  const posts = [post("p1", null, "Свет"), post("p2", null, "Свет")];
-  const plan = planByRoomsFor(posts, [], "classic");   /* оба без комнаты → одна партиция, N=2 */
-  const at = byAddress(plan);
-  assert.equal(at.get("p1#0").role, "changeover");
-  assert.equal(at.get("p2#0").role, "changeover");
-  assert.equal(plan.totals.changeover, 2);
+test("посты без комнаты считаются по схеме проекта (без номера — отдельные выключатели, с номером — проходная)", () => {
+  const noCross = planByRoomsFor([post("p1", null, "Свет"), post("p2", null, "Свет")], [], "classic");
+  assert.equal(byAddress(noCross).get("p1#0").role, "switch");
+  assert.equal(byAddress(noCross).get("p2#0").role, "switch");
+  assert.equal(noCross.totals.switch, 2);
+
+  const cross = planByRoomsFor([post("p1", null, "Свет", 1, "1"), post("p2", null, "Свет", 2, "1")], [], "classic");
+  assert.equal(byAddress(cross).get("p1#0").role, "changeover");
+  assert.equal(byAddress(cross).get("p2#0").role, "changeover");
+  assert.equal(cross.totals.changeover, 2);
 });
 
 test("пост без комнаты и посты в комнате — РАЗНЫЕ партиции", () => {
@@ -108,7 +109,7 @@ test("пост без комнаты и посты в комнате — РАЗ�
   const at = byAddress(plan);
   assert.equal(at.get("p1#0").role, "switch", "roomless «Свет» N=1");
   assert.equal(at.get("p2#0").role, "switch", "комнатный «Свет» N=1");
-  assert.equal(plan.groups.filter(g => g.key === "свет").length, 2);
+  assert.equal(plan.groups.filter(g => g.label === "Свет").length, 2);
 });
 
 /* ── обратная совместимость: один расчёт === планByRooms одной партицией ──────────────── */
@@ -161,23 +162,21 @@ test("результат не зависит от порядка постов н
   assert.deepEqual(keysA, keysB);
 });
 
-test("пост, переехавший в другую комнату, попадает в её партицию", () => {
-  const rooms = [{ id: "A" }, { id: "B" }];
-  /* оба поста в A: «Свет» N=2 → два переключателя */
-  const together = byAddress(planByRoomsFor([post("p1", "A", "Свет"), post("p2", "A", "Свет")], rooms, "classic"));
-  assert.equal(together.get("p1#0").role, "changeover");
-  assert.equal(together.get("p2#0").role, "changeover");
-  /* p2 переехал в B: в каждой комнате «Свет» N=1 → два выключателя */
+test("пост, переехавший в другую комнату со своей схемой, попадает в её партицию", () => {
+  const rooms = [{ id: "A", lightingScheme: "classic" }, { id: "B", lightingScheme: "relay" }];
+  const inA = byAddress(planByRoomsFor([post("p1", "A", "Свет"), post("p2", "A", "Свет")], rooms, "classic"));
+  assert.equal(inA.get("p1#0").role, "switch");
+  assert.equal(inA.get("p2#0").role, "switch");
   const moved = byAddress(planByRoomsFor([post("p1", "A", "Свет"), post("p2", "B", "Свет")], rooms, "classic"));
   assert.equal(moved.get("p1#0").role, "switch");
-  assert.equal(moved.get("p2#0").role, "switch");
+  assert.equal(moved.get("p2#0").role, "button");
 });
 
 /* ── слияние сохраняет выравнивание мест по индексу входа (для rowsByPost) ──────────────── */
 
 test("места слитого плана выровнены по индексу входа — rowsByPost раскладывает по постам", () => {
   const rooms = [{ id: "A" }, { id: "B" }];
-  const posts = [post("p1", "B", "Кухня"), post("p2", "A", "Кухня"), post("p3", "A", "Кухня")];
+  const posts = [post("p1", "B", "Кухня", 1), post("p2", "A", "Кухня", 2, "1"), post("p3", "A", "Кухня", 3, "1")];
   const plan = planByRoomsFor(posts, rooms, "classic");
   const places = collect(posts);
   assert.equal(plan.places.length, places.length);
@@ -185,7 +184,7 @@ test("места слитого плана выровнены по индекс�
   plan.places.forEach((p, i) => assert.equal(String(p.postId), String(places[i].postId)));
   const rows = LP.rowsByPost(plan, places, LG.GAP_TEXTS);
   assert.equal(rows.get(LP.postKey({ id: "p1" }))[0].roleLabel, "Выключатель");   /* B: «Кухня» N=1 */
-  assert.equal(rows.get(LP.postKey({ id: "p2" }))[0].roleLabel, "Переключатель"); /* A: «Кухня» N=2 */
+  assert.equal(rows.get(LP.postKey({ id: "p2" }))[0].roleLabel, "Переключатель"); /* A: проходная N=2 */
 });
 
 /* ── подпись кэша ───────────────────────────────────────────────────────────────────── */
@@ -373,12 +372,7 @@ test("В21: проходная ВНУТРИ одной комнаты счита
 
 test("одинаковые пробелы из разных комнат склеиваются в одну печатную строку", () => {
   const rooms = [{ id: "A" }, { id: "B" }, { id: "C" }];
-  /* В каждой из трёх комнат — пост группы «Свет» с ПОТЕРЯННОЙ клавишей (товар выпал из каталога,
-     прайс перезалит): один и тот же пробел KEY_UNKNOWN с одним groupKey. Три комнаты → должен
-     склеиться в ОДНУ печатную строку с «мест: 3», а не размножиться по комнате.
-     (Раньше здесь стоял пробел «группа не указана», но он исчез: клавиша без имени теперь
-     самостоятельный выключатель, а не пробел — см. resolveGroup.) */
-  const lost = (id, roomId) => ({ id, number: id, roomId, mechanismIds: [999], keyGroups: ["Свет"] });
+  const lost = (id, roomId) => ({ id, number: id, roomId, mechanismIds: [999], keyGroups: ["Свет"], keyCrossNumbers: ["1"] });
   const posts = [lost("a", "A"), lost("b", "B"), lost("c", "C")];
   const plan = planByRoomsFor(posts, rooms, "classic");
   const unknown = plan.gaps.filter(g => g.kind === "key-unknown");
@@ -453,7 +447,7 @@ test("смешанный проект (classic + relay + bell): реле счи�
 });
 
 test("переключение проекта bell ↔ relay меняет ТОЛЬКО реле, кнопки те же", () => {
-  const posts = [post("p1", null, "Холл"), post("p2", null, "Холл")];
+  const posts = [post("p1", null, "Холл", 1, "1"), post("p2", null, "Холл", 2, "1")];
   const bell = planByRoomsFor(posts, [], "bell");
   const relay = planByRoomsFor(posts, [], "relay");
   assert.deepEqual(bell.places.map(p => p && p.role), relay.places.map(p => p && p.role), "роли-кнопки те же");
@@ -466,13 +460,10 @@ test("переключение проекта bell ↔ relay меняет ТОЛ
 /* ── порядок партиций: как в листе монтажника — комнаты по state.rooms, «без комнаты» ПОСЛЕДНЕЙ ── */
 
 test("порядок групп = порядок комнат в проекте, «без комнаты» последней", () => {
-  /* Комнаты в проекте идут B, затем A (нарочно не по алфавиту — проверяем, что порядок берётся из
-     переданного roomOrder, а не из строкового ключа). «Без комнаты» обязана уйти в конец, как
-     «Без помещения» в листе монтажника — раньше она печаталась ПЕРВОЙ (дефект 3). */
   const rooms = [{ id: "B" }, { id: "A" }];
   const posts = [post("a1", "A", "aaa"), post("p0", null, "zzz"), post("b1", "B", "bbb")];
   const plan = planByRoomsFor(posts, rooms, "classic");
-  assert.deepEqual(plan.groups.map(g => g.key), ["bbb", "aaa", "zzz"],
+  assert.deepEqual(plan.groups.map(g => g.label), ["bbb", "aaa", "zzz"],
     "сначала комната B, затем A (порядок state.rooms), «без комнаты» — последней");
 });
 
@@ -626,19 +617,14 @@ test("пост без комнаты — своя честная подпись 
 
 test("склеенный пробел РАЗНЫХ комнат единой комнаты не называет (склейка сохранена)", () => {
   const rooms = [{ id: "A", name: "Гостиная" }, { id: "B", name: "Спальня" }, { id: "C", name: "Кухня" }];
-  /* Одна и та же группа «Свет» с потерянной клавишей в трёх комнатах → один пробел KEY_UNKNOWN,
-     склеенный по всем трём (раньше это проверялось пробелом «группа не указана», которого больше
-     нет — см. resolveGroup). */
-  const lost = (id, roomId) => ({ id, number: id, roomId, mechanismIds: [999], keyGroups: ["Свет"] });
+  const lost = (id, roomId) => ({ id, number: id, roomId, mechanismIds: [999], keyGroups: ["Свет"], keyCrossNumbers: ["1"] });
   const posts = [lost("a", "A"), lost("b", "B"), lost("c", "C")];
   const plan = planByRoomsFor(posts, rooms, "classic");
   const unknown = plan.gaps.filter(g => g.kind === "key-unknown");
   assert.equal(unknown.length, 1, "три комнаты склеены в одну строку");
-  assert.equal(unknown[0].roomLabel, null, "у склеенного из трёх комнат пробела единой комнаты нет");
+  assert.equal(unknown[0].roomLabel || null, null, "у склеенного из трёх комнат пробела единой комнаты нет");
   const h = html(plan);
   assert.ok(h.includes("мест: 3"), "печать: одна строка «мест: 3»");
-  /* Проверяем именно САМУ строку пробела (до её закрывающего тега): комнатная подпись у групп
-     света рядом законна, а вот у СКЛЕЕННОГО пробела единой комнаты быть не должно. */
   const gapText = LG.GAP_TEXTS[LG.GAPS.KEY_UNKNOWN].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   assert.ok(!new RegExp(gapText + "[^<]*(Гостиная|Спальня|Кухня)").test(h),
     "склеенная строка не приписана ни одной комнате — врать про место нельзя");

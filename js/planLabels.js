@@ -212,7 +212,7 @@ function layout(spec) {
          Место без ключа (группа не назначена) в связи не участвует — отбрасываем. */
       const groups = (Array.isArray(o.groups) ? o.groups : [])
         .map(g => ({ key: (g && g.key != null) ? String(g.key) : "", label: (g && g.label != null) ? String(g.label) : "", global: !!(g && g.global) }))
-        .filter(g => g.key !== "");
+        .filter(g => g.key !== "" || g.label !== "");
       /* Комната поста для ПОКОМНАТНОГО разбиения связей (часть 1d): ключ приходит готовым из
          app.js (EPLightingByRoom.partitionNorm от roomId). Старый spec без поля комнаты не должен
          падать и обязан вести себя как раньше — тогда у всех постов ключ один (""), и разбиение

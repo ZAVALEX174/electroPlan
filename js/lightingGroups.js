@@ -508,26 +508,21 @@ function crossLabel(place) {
   const n = normalizeGroup(place && place.crossNo);
   return n ? "Проходная № " + n : "Проходная";
 }
-/* ★ КАКОЙ ГРУППЕ ПРИНАДЛЕЖИТ КЛАВИША — ЕДИНОЕ ПРАВИЛО (§7.1). Приоритет связи:
+/* ★ КАКОЙ ГРУППЕ ПРИНАДЛЕЖИТ КЛАВИША — ЕДИНОЕ ПРАВИЛО (§7.1, решение владельца 19.12):
      1) ЕСТЬ НОМЕР ПРОХОДНОЙ (crossNo) → клавиша в проходной группе этого номера (сквозной по
-        проекту, cross:true). Имя тут — только ярлык. Это НОВЫЙ, ЯВНЫЙ способ связи (владелец 13.09).
-     2) НОМЕРА НЕТ, ЕСТЬ ИМЯ → связь по имени (прежнее правило — сохранено ради совместимости со
-        старыми проектами; владельцу предложено отказаться от неявной связи по имени отдельным
-        шагом, см. отчёт). cross:false: правила «нет пары»/«дубль в посту» к безномерной группе не
-        применяются — они про проходную.
-     3) НИ НОМЕРА, НИ ИМЕНИ → самостоятельный ВЫКЛЮЧАТЕЛЬ этой клавиши (своя группа по адресу).
-   named/cross отданы наружу: интерфейсу нужно различать «связано номером», «связано именем» и
-   «одиночный выключатель», чтобы подсказка не врала. */
+        проекту, cross:true — работает в одной рамке, в разных комнатах и на разных этажах).
+        Введённое название (group) — только подпись для документов.
+     2) НОМЕРА НЕТ → самостоятельный ВЫКЛЮЧАТЕЛЬ этой клавиши (свой ключ по identityOf, с защитой
+        orphan:index для записей без адреса, cross:false). Введённое название сохраняется в label
+        для подписи, но само по себе клавиши НЕ связывает — ни в комнате, ни вне комнат, ни между этажами. */
 function resolveGroup(place, index) {
   const p = place || {};
   const name = normalizeGroup(p.group);
   const crossKey = crossGroupKey(p.crossNo);
   if (crossKey) return { key: crossKey, label: name || crossLabel(p), named: !!name, cross: true };
-  const key = groupKeyOf(p.group);
-  if (key) return { key, label: name, named: true, cross: false };
   const id = identityOf(p);
   const base = id !== null ? id : ("orphan:" + index);
-  return { key: AUTO_GROUP_PREFIX + base, label: autoGroupLabel(p, index), named: false, cross: false };
+  return { key: AUTO_GROUP_PREFIX + base, label: name || autoGroupLabel(p, index), named: !!name, cross: false };
 }
 
 /* Место управления на входе:

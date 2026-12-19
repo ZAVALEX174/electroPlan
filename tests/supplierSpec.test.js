@@ -800,8 +800,8 @@ test("ИНВАРИАНТ: механизмы групп света совпад�
      повторяющиеся посты одинакового состава (смета сольёт их в строку с количеством) и
      клавиша с той же группой во втором посте. */
   const posts = [
-    { id: "p1", number: 1, name: "Пост 1", frameId: 10, mechanismIds: [3, 3], keyGroups: ["Кухня", "Холл"] },
-    { id: "p2", number: 2, name: "Пост 2", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"] }
+    { id: "p1", number: 1, name: "Пост 1", frameId: 10, mechanismIds: [3, 3], keyGroups: ["Кухня", "Холл"], keyCrossNumbers: ["1", ""] },
+    { id: "p2", number: 2, name: "Пост 2", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] }
   ];
   const light = lightingFromProject(posts);
   const data = collect(specFromProject(posts, [], undefined, light));
@@ -817,9 +817,9 @@ test("ИНВАРИАНТ держится, когда одинаковые по�
      если их группы встречаются в проекте разное число раз. Смета обязана развести их на две
      строки, иначе состав первого напечатается как состав обоих — и разойдётся со сводом. */
   const posts = [
-    { id: "p1", number: 1, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"] },
-    { id: "p2", number: 2, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"] },
-    { id: "p3", number: 3, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Холл"] }
+    { id: "p1", number: 1, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+    { id: "p2", number: 2, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+    { id: "p3", number: 3, name: "Пост", frameId: 10, mechanismIds: [3], keyGroups: ["Холл"], keyCrossNumbers: [""] }
   ];
   const light = lightingFromProject(posts);
   const data = collect(specFromProject(posts, [], undefined, light));
@@ -847,7 +847,7 @@ test("пробел ПОСТАВКИ группы света: свод его н�
      строка «не подобран» в КП соврала бы про состав. Расхождение намеренное и держится
      тестом с обеих сторон. */
   const posts = [1, 2, 3].map(n => ({ id: "p" + n, number: n, name: "Пост", frameId: 10,
-    mechanismIds: [3], keyGroups: ["Кухня"] }));
+    mechanismIds: [3], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] }));
   const light = lightingFromProject(posts);
   const data = collect(specFromProject(posts, [], undefined, light));
   const est = estimateFromProject(posts, [], undefined, light);

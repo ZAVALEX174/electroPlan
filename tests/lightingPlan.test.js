@@ -100,12 +100,12 @@ test("пост без keyGroups (старый проект): клавиша эт
    молча — и N группы падал с 3 до 2, из-за чего ТРЕТИЙ, нетронутый пост получал переключатель
    вместо инвертора: механизм дешевле и физически неверный, проходная схема не работает. */
 const KITCHEN3 = [
-  { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"] },
-  { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"] },
-  { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Кухня"] }
+  { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+  { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+  { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] }
 ];
 const lostKeyPosts = () => [
-  { id: "p1", number: 1, mechanismIds: [999], keyGroups: ["Кухня"] },   /* 999 нет в каталоге */
+  { id: "p1", number: 1, mechanismIds: [999], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },   /* 999 нет в каталоге */
   KITCHEN3[1], KITCHEN3[2]
 ];
 
@@ -164,11 +164,11 @@ test("ОСИРОТЕВШАЯ группа на розетке ждёт свое�
      именно эта цена ошибки — почему группу обязан уносить конструктор, а не «как-нибудь потом»
      фильтровать расчёт. */
   const twoKeys = [
-    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"] },
-    { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Кухня"] }
+    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+    { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] }
   ];
-  const clean = planOf([{ id: "p1", number: 1, mechanismIds: [999], keyGroups: [""] }].concat(twoKeys)).plan;
-  const orphan = planOf([{ id: "p1", number: 1, mechanismIds: [999], keyGroups: ["Кухня"] }].concat(twoKeys)).plan;
+  const clean = planOf([{ id: "p1", number: 1, mechanismIds: [999], keyGroups: [""], keyCrossNumbers: [""] }].concat(twoKeys)).plan;
+  const orphan = planOf([{ id: "p1", number: 1, mechanismIds: [999], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] }].concat(twoKeys)).plan;
   assert.equal(clean.groups[0].placeCount, 2, "мест в группе ровно два — клавиш две");
   assert.equal(orphan.groups[0].placeCount, 3, "осиротевшая группа добавила фантомное место");
   assert.deepEqual(clean.places.map(p => p.code), ["20005.0", "20005.0"]);
@@ -266,9 +266,9 @@ test("Flat в полном расчёте: 1 место — выключател
   assert.deepEqual(flatPlan(post4, "relay").rows.get("p:p1").map(r => r.code), ["22108", "22108", "22108", "22108"]);
   /* Три поста одной группы (N=3) → переключатель, переключатель, инвертор; инвертора в Flat нет. */
   const post3 = [
-    { id: "a", number: 1, mechanismIds: [50], keyGroups: ["Зал"] },
-    { id: "b", number: 2, mechanismIds: [50], keyGroups: ["Зал"] },
-    { id: "c", number: 3, mechanismIds: [50], keyGroups: ["Зал"] }
+    { id: "a", number: 1, mechanismIds: [50], keyGroups: ["Зал"], keyCrossNumbers: ["1"] },
+    { id: "b", number: 2, mechanismIds: [50], keyGroups: ["Зал"], keyCrossNumbers: ["1"] },
+    { id: "c", number: 3, mechanismIds: [50], keyGroups: ["Зал"], keyCrossNumbers: ["1"] }
   ];
   const r3 = flatPlan(post3).plan;
   assert.deepEqual(r3.places.map(p => p.code), ["22104", "22104", null]);
@@ -282,11 +282,11 @@ test("классическая схема по числу ПОСТОВ груп�
      место. Поэтому группу «на N мест» собираем из N РАЗНЫХ постов по одной клавише в каждом. */
   const posts = [
     { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Одна"] },
-    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Две"] },
-    { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Две"] },
-    { id: "p4", number: 4, mechanismIds: [1], keyGroups: ["Три"] },
-    { id: "p5", number: 5, mechanismIds: [1], keyGroups: ["Три"] },
-    { id: "p6", number: 6, mechanismIds: [1], keyGroups: ["Три"] }
+    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Две"], keyCrossNumbers: ["2"] },
+    { id: "p3", number: 3, mechanismIds: [1], keyGroups: ["Две"], keyCrossNumbers: ["2"] },
+    { id: "p4", number: 4, mechanismIds: [1], keyGroups: ["Три"], keyCrossNumbers: ["3"] },
+    { id: "p5", number: 5, mechanismIds: [1], keyGroups: ["Три"], keyCrossNumbers: ["3"] },
+    { id: "p6", number: 6, mechanismIds: [1], keyGroups: ["Три"], keyCrossNumbers: ["3"] }
   ];
   const { rows } = planOf(posts);
   assert.deepEqual(rows.get("p:p1").map(r => r.code), ["20001.0"]);            /* 1 пост — выключатель */
@@ -297,8 +297,8 @@ test("классическая схема по числу ПОСТОВ груп�
 
 test("места одной группы из РАЗНЫХ постов считаются вместе", () => {
   const posts = [
-    { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"] },
-    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["кухня"] }   /* регистр — то же имя */
+    { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["кухня"], keyCrossNumbers: ["1"] }
   ];
   const { plan, rows } = planOf(posts);
   assert.equal(plan.groups.length, 1);
@@ -332,7 +332,7 @@ test("адрес поста читается одним правилом и на
 /* ── схемы «Реле» и «Звонковые кнопки» ────────────────────────────────────────────── */
 
 test("схема «Реле»: кнопки на местах и реле БЕЗ артикула", () => {
-  const posts = [{ id: "p1", number: 1, mechanismIds: [4, 4], keyGroups: ["Холл", "Холл"] }];
+  const posts = [{ id: "p1", number: 1, mechanismIds: [4, 4], keyGroups: ["Холл", "Холл"], keyCrossNumbers: ["1", "1"] }];
   const { plan, rows } = planOf(posts, "relay");
   assert.deepEqual(rows.get("p:p1").map(r => r.code), ["09008.0.250", "09008.0.250"]);
   assert.equal(plan.relayTotal, 1);
@@ -342,7 +342,7 @@ test("схема «Реле»: кнопки на местах и реле БЕЗ
 });
 
 test("«Звонковые кнопки»: те же кнопки, что у «Реле», но реле НЕ считаются (реле без реле)", () => {
-  const posts = [{ id: "p1", number: 1, mechanismIds: [4, 4], keyGroups: ["Холл", "Холл"] }];
+  const posts = [{ id: "p1", number: 1, mechanismIds: [4, 4], keyGroups: ["Холл", "Холл"], keyCrossNumbers: ["1", "1"] }];
   const relay = planOf(posts, "relay").plan;
   const { plan, rows } = planOf(posts, "bell");
   assert.equal(plan.supported, true);
@@ -362,8 +362,8 @@ const money = n => `${(Number(n) || 0).toFixed(2)} €`;
 
 test("блок печатает группы, подставленные роли и причины пробелов", () => {
   const { plan } = planOf([
-    { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"] },
-    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"] },   /* Кухня из двух постов — переключатели */
+    { id: "p1", number: 1, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },
+    { id: "p2", number: 2, mechanismIds: [1], keyGroups: ["Кухня"], keyCrossNumbers: ["1"] },   /* Кухня из двух постов — переключатели */
     { id: "p3", number: 3, mechanismIds: [2], keyGroups: ["Прихожая"] }   /* Plana — механизма серии нет: пробел */
   ]);
   const html = LP.buildHtml(plan, { esc, money, total: 51.58 });
@@ -460,7 +460,7 @@ test("одна и та же группа в двух размещённых по
      Правило «не копировать» не должно её ломать. */
   const template = { id: "tpl", frameId: 100, mechanismIds: [1], keyGroups: [] };
   const posts = place(template, 2);
-  posts.forEach(p => { p.keyGroups = ["Кухня"]; });
+  posts.forEach(p => { p.keyGroups = ["Кухня"]; p.keyCrossNumbers = ["1"]; });
   const { plan } = planOf(posts);
   assert.equal(plan.groups.length, 1);
   assert.equal(plan.groups[0].placeCount, 2);
@@ -506,8 +506,8 @@ test("массив механизмов шаблона не мутируется
    переключатель (один и тот же артикул), различаются они ТОЛЬКО адресом «место N из 2».
    number задаёт канонический порядок; порядок входа списка постов при этом один и тот же. */
 const hallPosts = (firstNumber, secondNumber) => [
-  { id: "pA", number: firstNumber, mechanismIds: [1], keyGroups: ["Холл"] },
-  { id: "pB", number: secondNumber, mechanismIds: [1], keyGroups: ["Холл"] }
+  { id: "pA", number: firstNumber, mechanismIds: [1], keyGroups: ["Холл"], keyCrossNumbers: ["1"] },
+  { id: "pB", number: secondNumber, mechanismIds: [1], keyGroups: ["Холл"], keyCrossNumbers: ["1"] }
 ];
 
 test("перенумерация, меняющая ТОЛЬКО адреса мест, видна в planSignature", () => {
