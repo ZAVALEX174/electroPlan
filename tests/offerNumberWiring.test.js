@@ -47,7 +47,7 @@ const captured = { toasts: [], opened: 0 };
    (нет строк сметы): настоящий EPEstimate.isEmptyProject даёт true, страж пустого проекта (А) гасит КП
    до автонумера. Печать прерывается на window.open→null уже ПОСЛЕ присвоения номера, поэтому сборку
    документа собирать не надо. */
-function makeCtx(EP_DATA, EPPrefs, dom, hasContent, empty) {
+function makeCtx(EP_DATA, EPPrefs, dom, hasContent, empty, blockPopup) {
   const noop = () => "";
   return {
     EP_DATA, EPPrefs, EPOfferNumber, EPEstimate, EPDocRequisites, $: dom.$, scheduleSave: () => { scheduleSave.calls++; },
@@ -59,15 +59,16 @@ function makeCtx(EP_DATA, EPPrefs, dom, hasContent, empty) {
     companyLogo: noop, companyTerms: noop, companySignature: noop, companyStamp: noop,
     buildPostLayout: () => ({}), planBlockHtml: noop, lightingHtml: noop, supplierSpecHtml: noop,
     EPOfferPdf: { hasContent: () => hasContent !== false, buildHtml: () => "" },
-    toast: m => captured.toasts.push(m), window: { open: () => { captured.opened++; return null; } }
+    toast: m => captured.toasts.push(m),
+    window: { open: () => { captured.opened++; return blockPopup ? null : { document: { write() {}, close() {} } }; } }
   };
 }
 const scheduleSave = { calls: 0 };
 
-function run(EP_DATA, EPPrefs, hasContent, empty) {
+function run(EP_DATA, EPPrefs, hasContent, empty, blockPopup) {
   captured.toasts = []; captured.opened = 0;
   const dom = stand.makeDom();
-  const ctx = makeCtx(EP_DATA, EPPrefs, dom, hasContent, empty);
+  const ctx = makeCtx(EP_DATA, EPPrefs, dom, hasContent, empty, blockPopup);
   ctx.scheduleSave = () => {};
   const gen = stand.run(["docHeader", "generateCommercialOffer"], ctx);
   gen();
@@ -137,5 +138,22 @@ test("ПУСТОЙ ПРОЕКТ (нет ни поста, ни изделия): �
   /* Появились посты — тот же проект получает первый номер: пустой проход его не «съел». */
   run(EP_DATA, prefs, true, false);
   assert.equal(EP_DATA.settings.docHeader.number, "EPG-2026-0001", "непустой КП выдал первый номер");
+  assert.deepEqual(prefs.store.offerCounters, { 2026: 1 });
+});
+
+test("Блок 7: блокировка всплывающего окна (window.open → null) НЕ расходует номер КП и счётчик", () => {
+  const EP_DATA = { settings: { docHeader: { date: "2026-05-01", number: "" } } };
+  const prefs = makePrefs({});
+  const domBlocked = run(EP_DATA, prefs, true, false, true);
+  assert.equal(captured.opened, 1, "попытка открыть окно была");
+  assert.match(captured.toasts.join("|"), /Разрешите всплывающие окна/, "показано предупреждение");
+  assert.equal(EP_DATA.settings.docHeader.number, "", "номер КП НЕ присвоен при блокировке окна");
+  assert.equal(domBlocked.$("docNumber").value, "", "поле номера осталось пустым");
+  assert.equal(prefs.store.offerCounters, undefined, "счётчик года НЕ сдвинулся");
+
+  /* После разрешения всплывающих окон проект получает первый номер EPG-2026-0001 без пропуска. */
+  const domOk = run(EP_DATA, prefs, true, false, false);
+  assert.equal(EP_DATA.settings.docHeader.number, "EPG-2026-0001", "после разрешения выдан 0001, не 0002");
+  assert.equal(domOk.$("docNumber").value, "EPG-2026-0001");
   assert.deepEqual(prefs.store.offerCounters, { 2026: 1 });
 });

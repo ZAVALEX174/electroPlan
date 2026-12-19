@@ -2171,6 +2171,7 @@ function orphanObjectsWarningText(){
    объекты строки (g.members) по индексу поля (data-disc-row). Держит их оркестратор: сами объекты
    в разметку не положишь. */
 let _specGroups=[];
+let _pendingDiscTargetRow=null;
 function renderSummary(){
   const light=projectLighting();
   const est=buildEstimate(light);
@@ -4634,19 +4635,62 @@ function applyItemDiscount(members,rawValue){
 function onSpecDiscountChange(input){
   if(!input)return;
   if(input.validity&&input.validity.badInput)return;
-  const g=_specGroups[Number(input.dataset.discRow)];
+  const editedRow=Number(input.dataset.discRow);
+  const oldGroups=_specGroups;
+  const g=oldGroups[editedRow];
   if(!g)return;
   const active=(typeof document!=="undefined")?document.activeElement:null;
-  const backRow=active&&active.dataset?active.dataset.discRow:null;
+  const activeRow=active&&active.dataset&&active.dataset.discRow!=null?active.dataset.discRow:null;
+  const pending=(typeof _pendingDiscTargetRow!=="undefined")?_pendingDiscTargetRow:null;
+  if(typeof _pendingDiscTargetRow!=="undefined")_pendingDiscTargetRow=null;
+  /* Приоритет у pending (Tab / Shift+Tab / mousedown / focusout): в Chrome событие change
+     приходит до смены activeElement, когда activeElement всё ещё указывает на старое поле. */
+  const targetRow=pending!=null?pending:activeRow;
   applyItemDiscount(g.members,input.value);
-  if(backRow!=null){
-    const list=$("specList");
-    const back=list&&list.querySelector?list.querySelector('input[data-disc-row="'+backRow+'"]'):null;
-    if(back&&back.focus)back.focus();
+  if(targetRow!=null){
+    const nextRow=(typeof EPSpecFocus!=="undefined"&&EPSpecFocus&&typeof EPSpecFocus.resolveNextRow==="function")
+      ?EPSpecFocus.resolveNextRow(oldGroups,_specGroups,editedRow,targetRow)
+      :targetRow;
+    if(nextRow!=null){
+      const focusTarget=()=>{
+        const list=$("specList");
+        const back=list&&list.querySelector?list.querySelector('input[data-disc-row="'+nextRow+'"]'):null;
+        if(back&&back.focus)back.focus();
+      };
+      focusTarget();
+      /* В Chrome дефолтный переход Tab/click после синхронного change пытается сфокусировать
+         удалённый DOM-узел и сбрасывает фокус в document.body — подстраховываемся на тике. */
+      if(pending!=null&&typeof setTimeout==="function"){
+        setTimeout(()=>{
+          const cur=(typeof document!=="undefined")?document.activeElement:null;
+          if(!cur||cur.tagName==="BODY")focusTarget();
+        },0);
+      }
+    }
   }
 }
 /* Делегируем на контейнер — #specList перерисовывается в renderSummary, а слушатель на нём живёт.
-   Событие change (не input): перерисовка на каждом символе сбивала бы набор. */
+   Событие change (не input): перерисовка на каждом символе сбивала бы набор.
+   На keydown(Tab)/mousedown/focusout запоминаем целевую строку скидки до перерисовки (Блок 7, З4). */
+if($("specList")&&$("specList").addEventListener){
+  $("specList").addEventListener("keydown",e=>{
+    if(e.key!=="Tab")return;
+    const inp=e.target&&e.target.closest?e.target.closest("input[data-disc-row]"):null;
+    if(!inp){_pendingDiscTargetRow=null;return}
+    const all=Array.from($("specList").querySelectorAll("input[data-disc-row]"));
+    const idx=all.indexOf(inp);
+    const next=idx>=0?all[idx+(e.shiftKey?-1:1)]:null;
+    _pendingDiscTargetRow=next?next.dataset.discRow:null;
+  });
+  $("specList").addEventListener("mousedown",e=>{
+    const inp=e.target&&e.target.closest?e.target.closest("input[data-disc-row]"):null;
+    _pendingDiscTargetRow=inp?inp.dataset.discRow:null;
+  });
+  $("specList").addEventListener("focusout",e=>{
+    const rel=e.relatedTarget&&e.relatedTarget.closest?e.relatedTarget.closest("input[data-disc-row]"):null;
+    if(rel)_pendingDiscTargetRow=rel.dataset.discRow;
+  });
+}
 $("specList").onchange=e=>{
   const input=e.target&&e.target.closest?e.target.closest("input[data-disc-row]"):null;
   onSpecDiscountChange(input);

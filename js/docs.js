@@ -1005,12 +1005,17 @@ function generateCommercialOffer(opts){
   if(!EPOfferPdf.hasContent(est,deps)){
     toast("В предложении нечего печатать: включите раздел с содержимым или цены и итоги");return;
   }
-  /* Автономер КП (§1.3 «EPG-2026-0001») выдаём и закрепляем ТОЛЬКО когда КП реально будет напечатан —
-     ПОСЛЕ стража пустого КП (В8, решение владельца 11.10): нажатие на пустом проекте не должно занимать
-     номер и двигать счётчик. Правило формата/счётчика живёт в EPOfferNumber (§7.1). Счётчик — бланк
-     компании (EPPrefs), один на все проекты; год берётся из даты КП. Ручной номер не трогаем и счётчик
-     им не двигаем — это решает assign() по пустоте current. После присвоения перечитываем шапку
-     (docHeader), чтобы свежий номер попал в печатаемый документ. */
+  /* Блок 7: окно печати открываем ДО присвоения автономера и сдвига счётчика offerCounters.
+     Если браузер заблокировал всплывающее окно (win === null), номер КП не расходуется и
+     счётчик года не растёт впустую. */
+  const win=window.open("","_blank");
+  if(!win){toast("Разрешите всплывающие окна для формирования PDF");return}
+  /* Автономер КП (§1.3 «EPG-2026-0001») выдаём и закрепляем ТОЛЬКО когда КП реально открылось —
+     ПОСЛЕ стража пустого КП (В8, решение владельца 11.10) и успешного window.open. Правило
+     формата/счётчика живёт в EPOfferNumber (§7.1). Счётчик — бланк компании (EPPrefs), один на
+     все проекты; год берётся из даты КП. Ручной номер не трогаем и счётчик им не двигаем — это
+     решает assign() по пустоте current. После присвоения перечитываем шапку (docHeader), чтобы
+     свежий номер попал в печатаемый документ. */
   const dh=EP_DATA.settings.docHeader=EP_DATA.settings.docHeader||{};
   const counters=EPPrefs.get("offerCounters",{});
   const num=EPOfferNumber.assign(counters,{current:dh.number,date:dh.date});
@@ -1022,8 +1027,6 @@ function generateCommercialOffer(opts){
   }
   if(JSON.stringify(num.counters)!==JSON.stringify(counters))EPPrefs.set("offerCounters",num.counters);
   if(est.missing.length)toast(`Внимание: позиций без товара в каталоге — ${est.missing.length}`);
-  const win=window.open("","_blank");
-  if(!win){toast("Разрешите всплывающие окна для формирования PDF");return}
   win.document.write(EPOfferPdf.buildHtml(est,deps));
   win.document.close();
   if(typeof ctx!=="undefined"&&ctx&&typeof ctx.onOfferGenerated==="function")ctx.onOfferGenerated();
