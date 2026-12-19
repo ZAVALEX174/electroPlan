@@ -221,8 +221,20 @@ function toggleFrameOrientation(checked){
   let target;
   if(checked&&typeof EPPostStandard!=="undefined"&&EPPostStandard){
     const sw=EPPostStandard.frameForVerticalOn(cur,byKind("frame"));
-    target=sw?sw.frame:EPFrameOrientation.oriented(cur,byKind("frame"),true);
-    if(sw&&sw.standardChoice)state.builder.standardChoice=sw.standardChoice;
+    /* Блок 4.2 (находка #4): если смена IT→DE двойника (напр. 30654→30645) не вмещает
+       текущие механизмы (напр. [3М, 1М] не лезет в DE 2+2), НЕ переводим standardChoice
+       на DE и НЕ подменяем накладку — оставляем cur со свободным флагом verticalFrame=true. */
+    const frameSpanOf=typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan);
+    const slotsFitSw=!sw||!sw.frame||!(state.builder.slots&&state.builder.slots.length)
+      ||(typeof EPFrameMatch!=="undefined"&&EPFrameMatch
+        ?EPFrameMatch.frameFitsMechs(sw.frame,state.builder.slots,{product,seriesOf:productSeries,mechanismSpan,spanForFrame:frameSpanOf}).fits
+        :EPPosts.distributePosts(EPBuilderSlots.toPost(state.builder.slots).mechanismIds,sw.frame,{product,mechanismSpan:frameSpanOf(sw.frame)}).valid);
+    if(sw&&slotsFitSw){
+      target=sw.frame;
+      if(sw.standardChoice)state.builder.standardChoice=sw.standardChoice;
+    }else{
+      target=sw&&!slotsFitSw?cur:EPFrameOrientation.oriented(cur,byKind("frame"),true);
+    }
   }else{
     target=EPFrameOrientation.oriented(cur,byKind("frame"),checked);
   }
@@ -257,18 +269,42 @@ function renderPostStandard(frame,frames){
     b.setAttribute("aria-checked",on?"true":"false");
   });
   const cur=EPPostStandard.currentStandard(frame,frames);
+  /* Блок 4.2 (находки #2 и #3): в режиме «Сначала механизмы» без выбранной рамки (0 слотов,
+     5М или [3М, 1М] в DE) НЕ сбрасываем standardChoice — иначе проход через 5М теряет ручной
+     стандарт, а кнопки IT/DE обязаны оставаться доступными, если в соответствующем стандарте
+     комнаты есть совместимые рамки (так на [3М, 1М] в DE можно нажать «Итальянский»). */
+  if(state.builder.buildMode==="mechs"&&!frame){
+    const roomCrit=typeof builderFilterRoom==="function"&&typeof roomCatalogFilter==="function"?roomCatalogFilter(builderFilterRoom()):{};
+    const activeStd=state.builder.standardChoice||(roomCrit.standard||null);
+    const frameSpanOf=typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan);
+    const matchDeps={product,seriesOf:productSeries,mechanismSpan,spanForFrame:frameSpanOf,frameSlotCount};
+    let reason="";
+    document.querySelectorAll("#postStandardMode .wall-type-option").forEach(b=>{
+      const std=b.dataset.standard;
+      const active=std===activeStd;
+      const stdPool=EPCatalog.productsForRoom(frames,EPPostStandard.criteriaForChoice(roomCrit,std));
+      const reachable=stdPool.length>0&&(!(state.builder.slots&&state.builder.slots.length)
+        ||typeof EPFrameMatch==="undefined"||!EPFrameMatch
+        ||EPFrameMatch.matchingFrames(stdPool,state.builder.slots,matchDeps).compatibleFrames.length>0);
+      b.classList.toggle("active",active);
+      b.setAttribute("aria-checked",active?"true":"false");
+      b.disabled=!reachable;
+      if(!reachable&&!reason)reason=`В этой отделке нет ${STANDARD_GENITIVE_FRAME[std]||std} накладок для выбранных механизмов.`;
+    });
+    const hint=$("postStandardHint");
+    if(hint)hint.textContent=reason;
+    return;
+  }
   /* Связь в обе стороны, как у расположения: если человек УЖЕ в режиме выбранного стандарта
      (standardChoice задан) и выбрал накладку руками — переключатель следует её стандарту, и пул
      остаётся согласован с ней. Пока не нажимал (null) — НЕ трогаем: старый пост поля не получает.
      Д1 (состязательная проверка): накладка БЕЗ стандарта IT/DE (универсальная BOTH, напр. Plana
      09661.01, или стандарт не определён) — выбор стандарта ей не нужен, черновик СБРАСЫВАЕМ в null.
-     Иначе выбор залипал (синхронизация шла только под IT/DE): обе позиции переключателя disabled
-     (frameForStandard для BOTH → null), пул окна оставался сужен criteriaForChoice — необратимый
-     тупик. Сброс открывает пул до критериев комнаты тем же renderBuilder; dirty-снимок видит сброс
-     как правку; при сохранении поле не пишется (savePostBuilder пишет standardChoice условно). */
+     В режиме «Сначала механизмы» на универсальной BOTH-накладке (напр. 2М Linea 30652.*) ручной
+     standardChoice сохраняем, чтобы проход 2М → 4М не терял выбранный стандарт. */
   if(cur==="IT"||cur==="DE"){
     if(state.builder.standardChoice!=null)state.builder.standardChoice=cur;
-  }else{
+  }else if(state.builder.buildMode!=="mechs"){
     state.builder.standardChoice=null;
   }
   let reason="";
@@ -293,6 +329,19 @@ function renderPostStandard(frame,frames){
 function toggleStandard(std){
   if(std!=="IT"&&std!=="DE")return;
   const cur=frameProduct($("postFrameSelect").value);
+  /* Блок 4.2 (находка #3): в режиме «Сначала механизмы» при отсутствии текущей рамки (0 слотов,
+     5М или [3М, 1М] в DE) переключатель стандарта меняет standardChoice для пула комнаты и
+     перезапускает подбор (на [3М, 1М] переход DE→IT сразу подберёт IT 4М рамку). */
+  if(!cur&&state.builder.buildMode==="mechs"&&typeof EPPostStandard!=="undefined"&&EPPostStandard){
+    const roomCrit=typeof builderFilterRoom==="function"&&typeof roomCatalogFilter==="function"?roomCatalogFilter(builderFilterRoom()):{};
+    const stdPool=EPCatalog.productsForRoom(byKind("frame"),EPPostStandard.criteriaForChoice(roomCrit,std));
+    if(!stdPool.length)return;
+    state.builder.standardChoice=std;
+    state.builder.frameAuto=false;
+    $("postFrameSelect").dataset.preferredFrameId="";
+    renderBuilder();
+    return;
+  }
   const target=EPPostStandard.frameForStandard(cur,std,byKind("frame"),!!state.builder.verticalFrame);
   if(!target)return;
   state.builder.standardChoice=std;
@@ -317,6 +366,144 @@ function renderPostSlotCountSelect(extra){
   if(!sel)return;
   sel.innerHTML=frameSlotOptions(collectionFramePool(byKind("frame")),extra)
     .map(n=>`<option value="${n}">${n}</option>`).join("");
+}
+
+/* Блок 4.2: порядок сборки поста («От рамки» по умолчанию / «Сначала механизмы»).
+   Синхронизирует кнопки #postBuildMode, блокировку #postSlotCount и видимость #builderFrameMatchBox. */
+function renderBuildMode(){
+  const mode=state.builder.buildMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch?"mechs":"frame";
+  if(typeof document!=="undefined"&&typeof document.querySelectorAll==="function"){
+    document.querySelectorAll("#postBuildMode .wall-type-option").forEach(b=>{
+      const on=b.dataset.buildMode===mode;
+      b.classList.toggle("active",on);
+      b.setAttribute("aria-checked",on?"true":"false");
+    });
+  }
+  const sc=$("postSlotCount");
+  if(sc)sc.disabled=mode==="mechs";
+  const box=$("builderFrameMatchBox");
+  if(box)box.hidden=mode!=="mechs";
+}
+/* До limit быстрых вариантов точных рамок: выбранная рамка всегда на виду первой,
+   дальше сначала обычные рамки (без спец-principle), затем остальные. */
+function matchChipFrames(exact,selectedFrame,limit=8){
+  const list=Array.isArray(exact)?exact:[];
+  if(!list.length)return [];
+  const ord=list.filter(ordinaryFrame);
+  const rest=list.filter(f=>!ordinaryFrame(f));
+  const ordered=ord.concat(rest);
+  const out=[];
+  const pushUnique=f=>{if(f&&!out.some(x=>Number(x.id)===Number(f.id)))out.push(f)};
+  if(selectedFrame&&list.some(f=>Number(f.id)===Number(selectedFrame.id)))pushUnique(selectedFrame);
+  for(const f of ordered){if(out.length>=limit)break;pushUnique(f)}
+  return out;
+}
+/* Отрисовка компактного блока #builderFrameMatchBox в режиме «Сначала механизмы»:
+   статус подбора и до 8 быстрых чипсов точных рамок (или честная подсказка при пустом подборе). */
+function renderFrameMatchBox(hint,exact,selectedFrame){
+  const box=$("builderFrameMatchBox");
+  if(!box)return;
+  box.hidden=false;
+  box.classList.toggle("is-warn",hint.kind==="no-exact");
+  box.classList.toggle("is-error",hint.kind==="pool-empty");
+  const chips=matchChipFrames(exact,selectedFrame,8);
+  const chipsHtml=chips.length
+    ? `<div class="frame-match-chips">${chips.map(f=>{
+        const active=selectedFrame&&Number(f.id)===Number(selectedFrame.id);
+        const label=f.frameColor||f.name||"";
+        return `<button type="button" class="frame-match-chip${active?" active":""}" data-match-frame="${f.id}" title="${esc(f.name||"")}">`
+          +`<span class="frame-match-chip-code">${esc(f.code||"—")}</span>`
+          +`<span class="frame-match-chip-label">${esc(label)}</span>`
+          +`<span class="frame-match-chip-price">${productMoney(f)}</span></button>`;
+      }).join("")}</div>`
+      +(exact.length>chips.length?`<div class="frame-match-more">Показаны ${chips.length} из ${exact.length} — все варианты в списке «Накладка» ниже.</div>`:"")
+    : "";
+  box.innerHTML=`<div class="frame-match-status"><strong>${esc(hint.title||"")}</strong><span>${esc(hint.text||"")}</span></div>${chipsHtml}`;
+  box.querySelectorAll("[data-match-frame]").forEach(btn=>btn.onclick=()=>{
+    state.builder.frameAuto=false;
+    $("postFrameSelect").dataset.preferredFrameId=String(btn.dataset.matchFrame);
+    renderBuilder();
+  });
+}
+/* Переключение режима сборки «От рамки» ↔ «Сначала механизмы». Запоминает выбор в EPPrefs,
+   сохраняет набранные слоты без сброса. При переходе «От рамки» → «Сначала механизмы» помнит
+   исходную накладку (prevFrameId / prevFrameRawId), чтобы возврат в «От рамки» не терял
+   накладку чужой серии, снятую/пропавшую накладку и группы света. Если при возврате в «От рамки»
+   ни одна рамка комнаты не вмещает текущие слоты — просит подтверждение перед переключением. */
+function setBuildMode(nextMode){
+  const mode=nextMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch?"mechs":"frame";
+  const prev=state.builder.buildMode==="mechs"?"mechs":"frame";
+  if(mode===prev)return;
+  const frameSelect=$("postFrameSelect");
+  const rawFrameVal=String(frameSelect.value||"");
+  const cur=frameProduct(rawFrameVal);
+  if(mode==="mechs"){
+    const curInfo=EPPosts.frameAvailability(rawFrameVal,cur);
+    state.builder.prevFrameId=cur?Number(cur.id):null;
+    state.builder.prevFrameRawId=curInfo.missing?rawFrameVal:null;
+    state.builder.prevFrameSlotsSig=EPBuilderSlots.signature(state.builder.slots);
+    if(typeof EPPrefs!=="undefined"&&EPPrefs&&typeof EPPrefs.set==="function")EPPrefs.set("builderMode",mode);
+    state.builder.buildMode=mode;
+    if(cur)frameSelect.dataset.preferredFrameId=String(cur.id);
+    else frameSelect.dataset.preferredFrameId="";
+    renderBuilder();
+    return;
+  }
+  /* Переход «Сначала механизмы» → «От рамки»: сначала проверяем, можно ли удержать текущую
+     накладку или исходную (prevFrameId / prevFrameRawId), либо подобрать совместимую рамку
+     с реальной укладкой (fits). Если ни одна рамка не вмещает слоты — спрашиваем подтверждение. */
+  const frameSpanOf=typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan);
+  const fitDeps={product,seriesOf:productSeries,mechanismSpan,spanForFrame:frameSpanOf,frameSlotCount};
+  const fitsCurrentSlots=f=>!!f&&(!state.builder.slots.length
+    ||typeof EPFrameMatch==="undefined"||!EPFrameMatch
+    ||EPFrameMatch.frameFitsMechs(f,state.builder.slots,fitDeps).fits);
+
+  let target=null,restoreRawMissing=null;
+  if(cur&&fitsCurrentSlots(cur)){
+    target=cur;
+  }else if(state.builder.prevFrameRawId&&EPBuilderSlots.signature(state.builder.slots)===state.builder.prevFrameSlotsSig){
+    restoreRawMissing=state.builder.prevFrameRawId;
+  }else if(state.builder.prevFrameId!=null){
+    const prevFrame=frameProduct(state.builder.prevFrameId);
+    if(prevFrame&&fitsCurrentSlots(prevFrame))target=prevFrame;
+  }
+
+  if(!target&&!restoreRawMissing){
+    const pool=collectionFramePool(byKind("frame"));
+    if(state.builder.slots.length&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch){
+      const match=EPFrameMatch.matchingFrames(pool,state.builder.slots,fitDeps);
+      const fitting=match.compatibleFrames.filter(f=>(frameSlotCount(f)||0)>=match.occupied&&EPFrameMatch.frameFitsMechs(f,state.builder.slots,fitDeps).fits);
+      const ord=fitting.filter(ordinaryFrame);
+      const base=ord.length?ord:fitting;
+      base.sort((a,b)=>(frameSlotCount(a)||99)-(frameSlotCount(b)||99));
+      target=base[0]||null;
+      if(!target){
+        const ok=typeof confirm==="function"
+          ?confirm("В режиме «От рамки» часть механизмов не подходит к рамкам выбранной комнаты и будет удалена. Переключить?")
+          :true;
+        if(!ok)return;
+        target=defaultFrameForRoom(builderFilterRoom());
+      }
+    }else{
+      target=defaultFrameForRoom(builderFilterRoom());
+    }
+    if(target&&typeof EPFrameOrientation!=="undefined"&&EPFrameOrientation){
+      target=EPFrameOrientation.oriented(target,byKind("frame"),!!state.builder.verticalFrame)||target;
+    }
+  }
+
+  if(typeof EPPrefs!=="undefined"&&EPPrefs&&typeof EPPrefs.set==="function")EPPrefs.set("builderMode",mode);
+  state.builder.buildMode=mode;
+  if(restoreRawMissing){
+    frameSelect.dataset.preferredFrameId=String(restoreRawMissing);
+  }else{
+    const cap=target?(frameSlotCount(target)||3):3;
+    renderPostSlotCountSelect(cap);
+    $("postSlotCount").value=String(cap);
+    if(target&&!cur&&Number(target.id)!==Number(state.builder.prevFrameId))syncAutoPostName(cap);
+    frameSelect.dataset.preferredFrameId=String(target?target.id:"");
+  }
+  renderBuilder();
 }
 
 /* «Обычная» накладка — без специального принципа сборки (principle в catalog-vimar-attrs.js):
@@ -432,6 +619,13 @@ function openPostBuilder({templateId=null,placedId=null}={}){
      defaultFrameForRoom из пула комнаты, и смена комнаты/числа модулей вправе её пере-подобрать. У поста
      на плане и шаблона накладка своя (frameAuto=false) — applyAutoDefaultFrame их не трогает. */
   state.builder.frameAuto=!placedId&&!templateId;
+  /* Блок 4.2: существующий пост/шаблон открывается в «От рамки» (переключить можно вручную);
+     новый пост берёт запомненный в EPPrefs режим builderMode (по умолчанию «От рамки»). */
+  const canMechsMode=typeof EPFrameMatch!=="undefined"&&!!EPFrameMatch;
+  const savedBuildMode=canMechsMode&&typeof EPPrefs!=="undefined"&&EPPrefs&&typeof EPPrefs.get==="function"
+    ?EPPrefs.get("builderMode","frame"):"frame";
+  state.builder.buildMode=(!placedId&&!templateId&&savedBuildMode==="mechs")?"mechs":"frame";
+  state.builder.prevFrameId=null;state.builder.prevFrameRawId=null;state.builder.prevFrameSlotsSig=null;
   /* Каждое открытие начинается с чистого выбора: цель «добавить», пустой поиск и ВСЕ разделы
      каталога свёрнуты — «разделы могут быть изначально не раскрыты» (заказчик, 24.08). */
   state.builder.target={mode:"add"};state.builder.query="";state.builder.openSections=new Set();
@@ -450,7 +644,7 @@ function openPostBuilder({templateId=null,placedId=null}={}){
        комнате дефолт 2-модульный, имя «Пост на 3 модуля» разошлось бы с накладкой. Пул пуст
        (накладки нет) → 3 как прежнее умолчание имени; накладки всё равно нет (frameUnset). */
     const defaultMods=defaultFrame?frameSlotCount(defaultFrame):3;
-    src={name:defaultPostName(defaultMods),frameId:defaultFrame?defaultFrame.id:null,mechanismIds:[]};
+    src={name:defaultPostName(defaultMods),frameId:state.builder.buildMode==="mechs"?null:(defaultFrame?defaultFrame.id:null),mechanismIds:[]};
     $("postModalTitle").textContent="Новый электрический пост";
   }
   const sourceMechanismIds=Array.isArray(src.mechanismIds)?src.mechanismIds:[];
@@ -716,7 +910,215 @@ function renderBuilderRoomSelect(){
 function collectionFramePool(allFrames){
   return EPCatalog.productsForRoom(allFrames,builderRoomFilter());
 }
+/* Отрисовка конструктора в режиме «Сначала механизмы» (Блок 4.2): слоты НЕ обрезаются по старой
+   рамке, подбираются только активные рамки с точным заполнением (EPFrameMatch.matchingFrames),
+   каталог механизмов остаётся открытым до максимальной ёмкости совместимых рамок комнаты. */
+function renderBuilderMechsMode(allFrames,allMechanisms){
+  const frameSelect=$("postFrameSelect");
+  if(state.builder.standardChoice!=null&&typeof renderPostStandard==="function"){
+    const pendingId="preferredFrameId" in frameSelect.dataset?frameSelect.dataset.preferredFrameId:frameSelect.value;
+    const pendingFrame=pendingId?frameProduct(pendingId):null;
+    if(pendingFrame)renderPostStandard(pendingFrame,allFrames);
+  }
+  if(typeof EPRoomVariantsUi!=="undefined"&&EPRoomVariantsUi){
+    EPRoomVariantsUi.renderBuilderVariantSelect({$,room:(state.rooms||[]).find(r=>r.id===state.builder.roomId),index:state.builder.variantIndex,onChange:i=>builderVariantSwitch((state.rooms||[]).find(r=>r.id===state.builder.roomId),i,()=>{state.builder.variantIndex=i;changeBuilderRoom(state.builder.roomId)},renderBuilder),variantHasNoFrames:v=>!EPCatalog.productsForRoom(allFrames,(typeof EPPostStandard!=="undefined"&&EPPostStandard)?EPPostStandard.criteriaForChoice(roomCatalogFilter(v),state.builder.standardChoice):roomCatalogFilter(v)).length});
+  }
+  const poolFrames=collectionFramePool(allFrames);
+  {const fh=$("builderFrameFacingHint");if(fh){const t=frameFacingHintText(allFrames);fh.textContent=t;fh.classList.toggle("is-empty",t!==""&&poolFrames.length===0);}}
+  const hasExplicitFrame="preferredFrameId" in frameSelect.dataset;
+  const requestedFrameId=hasExplicitFrame?frameSelect.dataset.preferredFrameId:frameSelect.value;
+  delete frameSelect.dataset.preferredFrameId;
+  const requestedFrame=requestedFrameId?frameProduct(requestedFrameId):null;
+
+  const frameSpanOf=typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan);
+  const matchDeps={product,seriesOf:productSeries,mechanismSpan,spanForFrame:frameSpanOf,frameSlotCount};
+  const match=EPFrameMatch.matchingFrames(poolFrames,state.builder.slots,matchDeps);
+  const poolEmpty=!poolFrames.length&&allFrames.length>0;
+
+  let selectedFrame=null,frameDiscontinued=false,frameList=match.exact;
+  if(requestedFrame&&requestedFrame.active===false&&state.builder.slots.length
+      &&EPFrameMatch.frameFitsMechs(requestedFrame,state.builder.slots,matchDeps).exact){
+    selectedFrame=requestedFrame;
+    frameDiscontinued=true;
+    frameList=[requestedFrame,...match.exact.filter(f=>Number(f.id)!==Number(requestedFrame.id))];
+  }else if(match.exact.length){
+    const currentFrameId=requestedFrameId&&!Number.isNaN(Number(requestedFrameId))?Number(requestedFrameId):null;
+    selectedFrame=EPFrameMatch.pickBestExactFrame(match.exact,{
+      currentFrameId,
+      preferOwnFrame:typeof preferOwnFrame==="function"?preferOwnFrame:null,
+      ownCriteria:requestedFrame&&typeof ownFrameCriteria==="function"?ownFrameCriteria(requestedFrame):null,
+      ordinaryFrame:typeof ordinaryFrame==="function"?ordinaryFrame:null,
+      verticalFrame:!!state.builder.verticalFrame,
+      oriented:typeof EPFrameOrientation!=="undefined"&&EPFrameOrientation?EPFrameOrientation.oriented:null
+    });
+  }
+
+  const slotSel=$("postSlotCount");
+  if(selectedFrame){
+    const cap=frameSlotCount(selectedFrame)||match.occupied;
+    if(typeof renderPostSlotCountSelect==="function")renderPostSlotCountSelect(cap);
+    if(slotSel)slotSel.value=String(cap);
+    if(typeof syncAutoPostName==="function")syncAutoPostName(cap);
+  }else{
+    if(typeof renderPostSlotCountSelect==="function")renderPostSlotCountSelect(match.occupied>0?match.occupied:null);
+    if(slotSel&&match.occupied>0)slotSel.value=String(match.occupied);
+  }
+  if(slotSel)slotSel.disabled=true;
+
+  if(selectedFrame){
+    frameSelect.innerHTML=frameOptions(frameList,selectedFrame.id);
+    frameSelect.value=String(selectedFrame.id);
+  }else{
+    const ph=poolEmpty?"Под эту комнату накладок нет"
+      :(!state.builder.slots.length?"Сначала выберите механизмы справа":`Под ${moduleWord(match.occupied)} точных рамок нет`);
+    frameSelect.innerHTML=`<option value="">${esc(ph)}</option>`;
+    frameSelect.value="";
+  }
+  enhancePicker(frameSelect,{
+    emptyContext:()=>"подходящих накладок под выбранные механизмы",
+    resolveMissing:q=>{
+      /* Блок 4.2 (находка #10): в режиме «Сначала механизмы» не предлагаем кнопку
+         «Переключить на N модулей» — только честную причину, почему артикул не подходит. */
+      const item=findByExactCode(byKind("frame"),q);
+      if(!item)return null;
+      const filter=builderRoomFilter();
+      if(!EPPostVariant.placementFits(item,filter||{})){
+        const labels=frameFacingSelectionLabels(filter||{});
+        return{
+          lead:"Артикул есть в каталоге, но не подходит этой комнате.",
+          code:item.code||"без артикула",
+          name:item.name||"Без названия",
+          note:`коллекция ${productSeries(item).join(", ")||"—"}`,
+          reason:`не подходит отбору этой комнаты${labels.length?`: ${labels.join(", ")}`:""}. Изменить отбор можно в свойствах комнаты.`
+        };
+      }
+      const targetMods=frameSlotCount(item);
+      if(!state.builder.slots.length){
+        return{
+          lead:"Сначала выберите механизмы справа.",
+          code:item.code||"без артикула",
+          name:item.name||"Без названия",
+          note:targetMods?moduleWord(targetMods):"число модулей не указано",
+          reason:"В режиме «Сначала механизмы» рамка подбирается после добавления механизмов."
+        };
+      }
+      const check=EPFrameMatch.frameFitsMechs(item,state.builder.slots,matchDeps);
+      if(check.exact)return null;
+      const reason=!check.compatible
+        ?`другая серия: накладка серии «${productSeries(item).join(", ")||"—"}» не совместима с выбранными механизмами.`
+        :!check.fits
+          ?`выбранные механизмы (${moduleWord(match.occupied)}) не укладываются в эту накладку по постам/импостам.`
+          :`ёмкость накладки — ${targetMods?moduleWord(targetMods):"не указана"}, а набрано ${moduleWord(match.occupied)} (нужно точное заполнение).`;
+      return{
+        lead:"Артикул есть в каталоге, но не подходит текущему набору механизмов.",
+        code:item.code||"без артикула",
+        name:item.name||"Без названия",
+        note:targetMods?moduleWord(targetMods):"число модулей не указано",
+        reason
+      };
+    }
+  });
+
+  const hint=EPFrameMatch.statusHint({slots:state.builder.slots,occupied:match.occupied,exact:match.exact,availableSizes:match.availableSizes,poolEmpty,moduleWord});
+  if(typeof renderFrameMatchBox==="function")renderFrameMatchBox(hint,match.exact,selectedFrame);
+
+  const rawIds=EPBuilderSlots.toPost(state.builder.slots).mechanismIds;
+  const placedDiscontinued=[...new Map(rawIds.map(id=>product(id))
+    .filter(item=>item&&item.active===false&&item.kind==="mechanism")
+    .map(item=>[Number(item.id),item])).values()];
+  const missingMechIds=[...new Set(rawIds.map(Number).filter(id=>!product(id)))];
+
+  const target=state.builder.target;
+  const replacingSlot=target&&target.mode==="replace"?state.builder.slots[target.index]:null;
+  const replaceSlotSpan=replacingSlot?(mechanismSpan(product(replacingSlot.id))||1):0;
+  const replaceIndex=replacingSlot?Number(target.index):null;
+  const poolRes=EPFrameMatch.catalogPoolForMechs(allMechanisms,poolFrames,state.builder.slots,Object.assign({},matchDeps,{replaceSlotSpan,replaceIndex}));
+  const colorFiltered=EPCatalog.productsForRoom(poolRes.mechanisms,builderInnardsFilter());
+  const roomMechColor=state.builder.restrictInnardsColor?((builderFilterRoom()||{}).mechColor||null):null;
+  const byMechanismColor=roomMechColor
+    ?EPMechColor.filter(colorFiltered,roomMechColor,{colorOf:EPMechColor.colorOf,keyOf:EPCatalog.facingColorKey})
+    :colorFiltered;
+  const catalogMechs=byMechanismColor.filter(m=>m.code!=="03992"&&!EPThermoSensor.isSensorMechanism(m));
+  const innardsColor=roomMechColor||(state.builder.restrictInnardsColor?EPRoom.roomFrameFacing(builderFilterRoom(),"frameColor",frameFacingList("frameColor")):null);
+  {const lbl=$("builderRestrictColorLabel");if(lbl){const labelColor=(builderFilterRoom()||{}).mechColor||null;lbl.textContent=labelColor?EPMechColor.checkboxLabel(labelColor):"Только клавиши, розетки и механизмы в цвет накладки";}}
+
+  const mechNoticeHtml=placedDiscontinued.length
+    ?`<div class="builder-notice" role="status"><strong>Механизм снят с производства</strong><span>${esc(placedDiscontinued.map(m=>m.code||"без артикула").join(", "))} — больше не выпускается и новым постам не предлагается. В этом посте механизм оставлен — смета считается по нему.</span></div>`
+    :"";
+  const missingMechErrorHtml=missingMechIds.length
+    ?`<div class="builder-error" role="alert"><strong>Артикул механизма пропал из каталога</strong><span>${esc(missingMechIds.map(id=>EPPosts.mechanismAvailability(id,null).displayName).join(", "))} — этих артикулов больше нет в прайсе. Пока пробел в посте, сохранение и лист монтажника заблокированы.</span></div>`
+    :"";
+
+  if(!selectedFrame){
+    if(typeof renderFrameOrientation==="function")renderFrameOrientation(null,allFrames);
+    const light=lightingFor(projectPostsWithBuilder(undefined));
+    const draft=builderPostDraft(undefined);
+    const layout=EPPosts.moduleLayout(rawIds,{product,mechanismSpan});
+    $("postPreview").innerHTML=!rawIds.length
+      ? '<div class="builder-preview-placeholder"><strong>Сборка от механизмов</strong><span>Добавьте механизмы справа — подберём подходящую рамку</span></div>'
+      : `<div class="builder-preview-placeholder is-warn"><strong>${esc(hint.title)}</strong><span>${esc(hint.text)}</span></div>`;
+    $("builderCapacity").innerHTML=!rawIds.length
+      ? '<div class="builder-capacity-head"><strong>Набрано механизмов</strong><span>0 модулей · выберите первый механизм справа</span></div>'
+      : `<div class="builder-capacity-head"><strong>Набрано механизмов</strong><span>Занято ${esc(moduleWord(match.occupied))}${match.maxCapacity?` · макс. рамка ${match.maxCapacity}М`:""}</span></div>`;
+    renderBuilderSlots(layout,0,lightingRowsFor(draft,light),null);
+    let noFrameHtml="";
+    if(poolEmpty){
+      const roomFilterLabels=frameFacingSelectionLabels(builderRoomFilter());
+      const openElsewhere=" или откройте пост в другой комнате";
+      const mechSaved=rawIds.length?" Механизмы поста сохранены.":"";
+      noFrameHtml=`<div class="builder-error" role="alert"><strong>Под эту комнату накладок нет</strong><span>${esc(roomFilterLabels.length?frameFacingEmptyText(roomFilterLabels.join(", "),openElsewhere):"Под выбранную комнату в каталоге накладок нет — измените отбор в свойствах комнаты"+openElsewhere+".")}${mechSaved}</span></div>`;
+    }else if(rawIds.length){
+      noFrameHtml=`<div class="builder-notice" role="status"><strong>${esc(hint.title)}</strong><span>${esc(hint.text)}</span></div>`;
+    }
+    const err=noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
+    builderCtx=poolEmpty
+      ? {mechs:[],seriesCount:0,keepMechs:[],missingMechIds,addMax:0,maxPostCap:0,remaining:0,occupied:match.occupied,maxCapacity:0,mechsMode:true,frame:null,errorHtml:err,frameMissing:true,framePoolEmpty:true}
+      : {mechs:catalogMechs,seriesCount:poolRes.mechanisms.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs:allMechanisms.concat(placedDiscontinued),missingMechIds,addMax:poolRes.maxAddSpan,maxPostCap:poolRes.maxReplaceSpan,remaining:poolRes.maxAddSpan,occupied:match.occupied,maxCapacity:poolRes.maxCapacity,mechsMode:true,frame:null,errorHtml:err,frameMissing:false,framePoolEmpty:false};
+    renderBuilderCatalog();
+    renderBuilderComposition(null,builderCtx.errorHtml,light,draft);
+    $("savePost").disabled=true;
+    $("builderInstallSheet").disabled=true;
+    return;
+  }
+
+  $("builderInstallSheet").disabled=false;
+  if(typeof renderFrameOrientation==="function")renderFrameOrientation(selectedFrame,allFrames);
+  const frameSpan=frameSpanOf(selectedFrame);
+  const capacity=frameSlotCount(selectedFrame)||match.occupied;
+  const packDeps=EPBuilderSlots.tokenDeps(state.builder.slots,{product,mechanismSpan:frameSpan});
+  const dist=EPPosts.distributePosts(EPBuilderSlots.tokens(state.builder.slots),selectedFrame,packDeps);
+  if(dist.valid){
+    const packedOrder=dist.posts.reduce((all,p)=>all.concat(p.mechanismIds),[]);
+    if(packedOrder.length===state.builder.slots.length){
+      state.builder.slots=EPBuilderSlots.pick(state.builder.slots,packedOrder);
+      retargetBuilderSlot(packedOrder);
+    }
+  }
+  const mechanismIds=EPBuilderSlots.toPost(state.builder.slots).mechanismIds;
+  const light=lightingFor(projectPostsWithBuilder(selectedFrame));
+  const draft=builderPostDraft(selectedFrame);
+  $("postPreview").innerHTML=assembledPostHtml(draft,{size:"lg"},light);
+  $("builderCapacity").innerHTML=`<div class="builder-capacity-head"><strong>Заполнение рамки</strong><span>Занято ${match.occupied} из ${capacity} · рамка заполнена</span></div>
+    <div class="module-meter" style="--module-count:${capacity}" aria-label="Занято ${match.occupied} из ${capacity} модулей">${Array.from({length:capacity},(_,index)=>`<span class="${index<match.occupied?"occupied":""}"></span>`).join("")}</div>`;
+  const layout=EPPosts.moduleLayout(mechanismIds,{product,mechanismSpan:frameSpan});
+  renderBuilderSlots(layout,0,lightingRowsFor(draft,light),selectedFrame);
+  const frameNoticeHtml=frameDiscontinued
+    ?`<div class="builder-notice" role="status"><strong>Накладка снята с производства</strong><span>Артикул ${esc(selectedFrame.code||"")} больше не выпускается и новым постам не предлагается. В этом посте накладка оставлена — при желании выберите активную замену выше.</span></div>`
+    :"";
+  const err=frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame);
+  builderCtx={mechs:catalogMechs,seriesCount:poolRes.mechanisms.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs:allMechanisms.concat(placedDiscontinued),missingMechIds,addMax:poolRes.maxAddSpan,maxPostCap:poolRes.maxReplaceSpan,remaining:poolRes.maxAddSpan,occupied:match.occupied,maxCapacity:poolRes.maxCapacity,mechsMode:true,frame:selectedFrame,errorHtml:err};
+  renderBuilderCatalog();
+  renderBuilderComposition(selectedFrame,builderCtx.errorHtml,light,draft);
+  const mechMissing=missingMechIds.length>0;
+  $("savePost").disabled=mechMissing||!(dist.valid&&dist.full);
+  if(mechMissing)$("builderInstallSheet").disabled=true;
+}
 function renderBuilder(){
+  if(typeof renderBuildMode==="function")renderBuildMode();
+  if(state.builder.buildMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch&&typeof renderBuilderMechsMode==="function"){
+    renderBuilderMechsMode(byKind("frame"),byKind("mechanism"));
+    return;
+  }
   const count=Number($("postSlotCount").value),allMechanisms=byKind("mechanism");
   const frameSelect=$("postFrameSelect"),allFrames=byKind("frame");
   /* Выбор BOTH-накладки снимает прежний ручной IT/DE-стандарт в renderPostStandard. Делаем
@@ -1314,18 +1716,33 @@ function renderBuilderCatalog(){
      второго двухмодульный механизм предлагался бы там, где свободен один модуль. */
   const maxSpan=replacing?builderCtx.maxPostCap:builderCtx.addMax;
   const replaceItem=replacing?product(replacing.id):null;
-  $("builderTarget").innerHTML=replacing
-    ? `Заменить выбранный модуль<small>Сейчас: ${esc(replaceItem?.name||"—")}. Карточка заменит его.</small>`
-    : builderCtx.remaining
-      ? `Добавить элемент в пост<small>Свободно ${esc(moduleWord(builderCtx.remaining))}. Нажмите карточку.</small>`
-      : `Рамка заполнена<small>Уберите элемент или увеличьте число модулей.</small>`;
+  if(builderCtx.mechsMode){
+    $("builderTarget").innerHTML=replacing
+      ? `Заменить выбранный модуль<small>Сейчас: ${esc(replaceItem?.name||"—")}. Карточка заменит его.</small>`
+      : (!builderCtx.mechs.length&&!builderCtx.framePoolEmpty)
+        ? `Нет совместимых механизмов<small>Под текущие механизмы и отделку комнаты нет совместимых позиций.</small>`
+        : builderCtx.addMax>0
+          ? (builderCtx.occupied
+            ? `Добавить механизм в пост<small>Набрано ${esc(moduleWord(builderCtx.occupied))} · можно добавить ещё до ${esc(moduleWord(builderCtx.addMax))} (макс. рамка ${builderCtx.maxCapacity}М).</small>`
+            : `Выберите механизмы для поста<small>Нажмите карточку — подберём подходящую рамку (до ${builderCtx.maxCapacity}М).</small>`)
+          : `Достигнут максимальный размер рамки (${builderCtx.maxCapacity}М)<small>Уберите или замените элемент слева.</small>`;
+  }else{
+    $("builderTarget").innerHTML=replacing
+      ? `Заменить выбранный модуль<small>Сейчас: ${esc(replaceItem?.name||"—")}. Карточка заменит его.</small>`
+      : builderCtx.remaining
+        ? `Добавить элемент в пост<small>Свободно ${esc(moduleWord(builderCtx.remaining))}. Нажмите карточку.</small>`
+        : `Рамка заполнена<small>Уберите элемент или увеличьте число модулей.</small>`;
+  }
   if(!builderCtx.mechs.length){
-    /* Различаем ДВЕ причины пустого каталога: цвет комнаты обнулил начинку (серийный набор был
-       непуст, но того же цвета механизмов нет — ОТДЕЛКА-ПОРЯДОК п.5, объясняем словами и даём выход
-       галочкой) либо прайс действительно не подключён (серийный набор тоже пуст). */
-    host.innerHTML=builderCtx.innardsColor&&builderCtx.seriesCount>0
-      ?`<div class="catalog-empty">${esc(builderCtx.mechColorMode?EPMechColor.emptyCatalogText(builderCtx.innardsColor):innardsEmptyText(builderCtx.innardsColor))}</div>`
-      :'<div class="catalog-empty">Каталог механизмов не загружен — проверьте, что прайс подключён.</div>';
+    /* Различаем причины пустого каталога: цвет комнаты обнулил начинку, в режиме «Сначала механизмы»
+       нет совместимых позиций под текущий набор/отделку комнаты (#7), либо прайс не подключён. */
+    if(builderCtx.innardsColor&&builderCtx.seriesCount>0){
+      host.innerHTML=`<div class="catalog-empty">${esc(builderCtx.mechColorMode?EPMechColor.emptyCatalogText(builderCtx.innardsColor):innardsEmptyText(builderCtx.innardsColor))}</div>`;
+    }else if(builderCtx.mechsMode&&!builderCtx.framePoolEmpty&&byKind("mechanism").length>0){
+      host.innerHTML='<div class="catalog-empty">Под текущие механизмы и отделку комнаты нет совместимых позиций.</div>';
+    }else{
+      host.innerHTML='<div class="catalog-empty">Каталог механизмов не загружен — проверьте, что прайс подключён.</div>';
+    }
     return;
   }
   /* К14 ч.2: раздел «Клавиша» режем на простые клавиши (узкую/широкую/3М на цвет — остаются в
@@ -1406,6 +1823,15 @@ function productCardHtml(item,unavailable=false){
 /* Пустой результат поиска объясняет причину несовместимости через resolveMissingMechanism. */
 function emptyCatalogHtml(){
   const query=state.builder.query;
+  if(builderCtx.mechsMode&&!builderCtx.frame){
+    if(!query)return "В каталоге нет механизмов, подходящих под выбранную комнату и состав.";
+    const item=findByExactCode(byKind("mechanism"),query);
+    const base=`По запросу «${esc(query)}» среди доступных механизмов ничего не найдено.`;
+    if(!item)return base;
+    return `${base}<div class="epk-empty-found"><div class="epk-empty-lead">Артикул есть в каталоге, но не подходит к выбранной комнате или уже добавленным механизмам.</div>`
+      +`<div class="epk-empty-item">${esc(item.code||"без артикула")} — ${esc(item.name||"Без названия")}</div>`
+      +`<div class="epk-empty-reason">серия «${esc(productSeries(item).join(", ")||"—")}» · ${esc(moduleWord(mechanismSpan(item)))}</div></div>`;
+  }
   if(!query)return "В каталоге нет механизмов, подходящих к этой накладке.";
   const reason=resolveMissingMechanism(query,builderCtx.frame);
   const base=`По запросу «${esc(query)}» среди механизмов, совместимых с этой накладкой, ничего не найдено.`;
@@ -1421,6 +1847,28 @@ function emptyCatalogHtml(){
    фальшблоком, там группе стоять не на чем (см. EPBuilderSlots.replaceAt). Признак клавиши
    даёт каталог, поэтому предикат подставляет оркестратор. */
 function pickBuilderProduct(id){
+  /* Блок 4.2: в режиме «Сначала механизмы» слоты не обрезаются по старой рамке — проверяем лимит
+     только по максимальной ёмкости совместимых рамок (addMax / maxPostCap из catalogPoolForMechs). */
+  if(state.builder.buildMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch){
+    state.builder.frameAuto=false;
+    const target=state.builder.target;
+    const addSpan=mechanismSpan(product(id))||1;
+    if(target.mode==="replace"&&state.builder.slots[target.index]){
+      const index=Number(target.index);
+      if(typeof builderCtx!=="undefined"&&builderCtx&&builderCtx.maxPostCap!=null&&addSpan>builderCtx.maxPostCap){
+        toast("Этот механизм не помещается ни в одну доступную рамку");return;
+      }
+      state.builder.slots=EPBuilderSlots.replaceAt(state.builder.slots,index,id,keySlotKind);
+    }else{
+      if(typeof builderCtx!=="undefined"&&builderCtx&&builderCtx.addMax!=null&&addSpan>builderCtx.addMax){
+        toast("Достигнут максимальный размер доступных рамок");return;
+      }
+      state.builder.slots=EPBuilderSlots.add(state.builder.slots,id);
+    }
+    state.builder.target={mode:"add"};
+    renderBuilder();
+    return;
+  }
   /* Человек НАПОЛНИЛ рамку (добавил/заменил механизм) — пост больше не «нетронут»: снимаем frameAuto,
      чтобы последующая смена комнаты/числа модулей не пере-подбирала накладку под другую серию и не
      выкидывала уже добавленные механизмы (§7.1, «первое действие человека снимает флаг»). */
@@ -1671,10 +2119,22 @@ function builderVariantSwitch(room,index,apply,restore){
      без стандарта ведёт себя байт-в-байт. EPPostStandard — window-глобал; в vm-вырезке стенда его может не
      быть → критерий комнаты, как раньше (у постов без стандарта это тождественно). */
   const crit=(typeof EPPostStandard!=="undefined"&&EPPostStandard)?EPPostStandard.criteriaForChoice(roomCatalogFilter(nv),state.builder.standardChoice):roomCatalogFilter(nv);
+  /* Блок 4.2 (находка #5): в режиме «Сначала механизмы» смена комнаты/варианта не сбрасывает
+     слоты и не просит лишний confirm (напр. смена цвета Linea Белая → Linea Конопляная);
+     очищаем preferredFrameId, чтобы подобралась рамка новой комнаты/цвета. */
+  if(state.builder.buildMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch){
+    $("postFrameSelect").dataset.preferredFrameId="";
+    apply();
+    return;
+  }
   EPRoomVariantsUi.applyBuilderVariantChange({applicable:!state.builder.editingPlacedId&&!state.builder.editingTemplateId&&!state.builder.frameAuto&&!!frame,fits:EPPostVariant.placementFits(frame,crit),message:EPRoomVariantsUi.builderVariantResetMessage(frameFacingSelectionLabels(crit)),confirm:m=>confirm(m),reset:()=>{state.builder.frameAuto=true;state.builder.slots=EPBuilderSlots.fromPost({},keySlotKind)},apply,restore});
 }
 function changeBuilderRoom(roomId){
   state.builder.roomId=roomId;
+  if(state.builder.buildMode==="mechs"&&typeof EPFrameMatch!=="undefined"&&EPFrameMatch){
+    renderBuilder();
+    return;
+  }
   /* Б8-б: пост С ОТМЕТКОЙ держит число модулей при последовательной смене комнат, даже если
      текущая накладка промежуточной комнаты не имеет вертикальной пары (например Neve Up 4М).
      При возврате в LINEA applyAutoDefaultFrame снова найдёт вертикальную пару нужной ёмкости.
@@ -1696,6 +2156,7 @@ async function savePostBuilder(){
      итальянской однорядной накладки это ровно прежнее «заполните все модули». */
   const fields=EPBuilderSlots.toPost(state.builder.slots);
   const saveFrame=frameProduct($("postFrameSelect").value);
+  if(!saveFrame){toast("Подберите подходящую рамку перед сохранением");return}
   const dist=EPPosts.distributePosts(fields.mechanismIds,saveFrame,{product,mechanismSpan:(typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan))(saveFrame)});
   if(!dist.valid){toast("Несовместимое сочетание — см. причину над составом поста");return}
   if(!dist.full){toast("Заполните все модули рамки");return}
@@ -1820,7 +2281,7 @@ async function savePostBuilder(){
 function closePostBuilder(){
   $("postModal").classList.remove("open");
   state.builder={editingTemplateId:null,editingPlacedId:null,slots:[],target:{mode:"add"},query:"",openSections:new Set(),
-    snapshot:null,escArmed:null,wallType:null,backlight:null,thermoSensor:"on",roomId:null,restrictInnardsColor:false,verticalFrame:false,standardChoice:null};
+    snapshot:null,escArmed:null,wallType:null,backlight:null,thermoSensor:"on",roomId:null,restrictInnardsColor:false,verticalFrame:false,standardChoice:null,buildMode:"frame",prevFrameId:null,prevFrameRawId:null,prevFrameSlotsSig:null};
 }
 /* СЛУЧАЙНОЕ закрытие (Esc, клик мимо окна) с потерей несохранённой работы просит подтверждения
    — повтором того же действия, а не системным confirm(): своих модальных диалогов в приложении
@@ -1901,6 +2362,10 @@ document.querySelectorAll("#postOrientMode .wall-type-option").forEach(b=>b.oncl
    нажатие по ней браузер не доставит, и toggleStandard к тому же сам выходит, если target null. */
 document.querySelectorAll("#postStandardMode .wall-type-option").forEach(b=>b.onclick=()=>{
   toggleStandard(b.dataset.standard);
+});
+/* Блок 4.2: переключатель порядка сборки («От рамки» / «Сначала механизмы»). */
+document.querySelectorAll("#postBuildMode .wall-type-option").forEach(b=>b.onclick=()=>{
+  setBuildMode(b.dataset.buildMode);
 });
 /* Поиск по каталогу конструктора перерисовывает ТОЛЬКО карточки: поле ввода лежит снаружи
    #builderCatalog, поэтому фокус и каретка на месте, а раскладка по постам не пересчитывается. */

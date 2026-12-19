@@ -43,3 +43,31 @@
 .canvas .plan-icon.post.pinned{box-shadow:0 0 0 2px #fff,0 0 0 4px #d97706}
 .property-compare-actions{display:flex;gap:6px;margin-top:6px}
 .property-compare-actions button{flex:1}
+
+/* ---------- Блок 4.2: порядок сборки («От рамки» / «Сначала механизмы») и подбор рамки ---------- */
+.builder-mode-bar{margin-top:8px}
+.builder-frame-match{margin-top:8px;padding:9px 10px;border:1px solid #cfe0ef;border-radius:10px;background:#f4f9fe;display:flex;flex-direction:column;gap:6px}
+.builder-frame-match[hidden]{display:none}
+.builder-frame-match.is-warn{border-color:#e6cfa0;background:#fdf6e8}
+.builder-frame-match.is-error{border-color:#f0c2c2;background:#fdf0f0}
+.frame-match-status{display:flex;flex-direction:column;gap:2px}
+.frame-match-status strong{font-size:11px;color:var(--blue-dark)}
+.builder-frame-match.is-warn .frame-match-status strong{color:#7a5a12}
+.builder-frame-match.is-error .frame-match-status strong{color:#8f2f2f}
+.frame-match-status span{font-size:var(--fs-xs);color:var(--muted);line-height:1.35}
+.builder-frame-match.is-warn .frame-match-status span{color:#7a5a12}
+.builder-frame-match.is-error .frame-match-status span{color:#8f2f2f}
+.frame-match-chips{display:flex;flex-wrap:wrap;gap:5px}
+.frame-match-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:var(--fs-xs);font-weight:700;cursor:pointer;text-align:left}
+.frame-match-chip:hover{border-color:#9ac7ef;background:var(--blue-soft)}
+.frame-match-chip.active{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-dark);box-shadow:inset 0 0 0 1px var(--blue)}
+.frame-match-chip-code{font-weight:900;color:var(--blue-dark);white-space:nowrap}
+.frame-match-chip-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.frame-match-chip-price{color:var(--muted);white-space:nowrap}
+.frame-match-empty{font-size:var(--fs-xs);color:#7a5a12;line-height:1.35}
+.frame-match-more{font-size:var(--fs-xs);color:var(--muted)}
+.builder-preview-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;max-width:360px;padding:18px 20px;border:1px dashed #b9d5ee;border-radius:12px;background:rgba(255,255,255,.82);text-align:center}
+.builder-preview-placeholder strong{font-size:12px;color:var(--blue-dark)}
+.builder-preview-placeholder span{font-size:var(--fs-xs);color:var(--muted);line-height:1.4}
+.builder-preview-placeholder.is-warn{border-color:#e6cfa0;background:rgba(253,246,232,.9)}
+.builder-preview-placeholder.is-warn strong,.builder-preview-placeholder.is-warn span{color:#7a5a12}

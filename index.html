@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="css/styles.css?v=20261213.1">
   <link rel="stylesheet" href="css/floors.css?v=20261214.3">
   <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
-  <link rel="stylesheet" href="css/block4.css?v=20261219.1">
+  <link rel="stylesheet" href="css/block4.css?v=20261219.3">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -539,6 +539,14 @@
           <label class="builder-room-field" id="builderVariantField" hidden>Вариант отделки
             <select id="builderVariantSelect"></select>
           </label>
+          <!-- Блок 4.2: порядок сборки поста («От рамки» по умолчанию / «Сначала механизмы», память в EPPrefs). -->
+          <div class="builder-mode-bar">
+            <div class="wall-type-options" id="postBuildMode" role="radiogroup" aria-label="Порядок сборки поста">
+              <button type="button" role="radio" aria-checked="true" class="wall-type-option active" data-build-mode="frame">От рамки</button>
+              <button type="button" role="radio" aria-checked="false" class="wall-type-option" data-build-mode="mechs">Сначала механизмы</button>
+            </div>
+          </div>
+          <div class="builder-frame-match" id="builderFrameMatchBox" hidden></div>
           <div class="form-row">
             <label>Количество модулей рамки
               <select id="postSlotCount"></select>
@@ -1090,7 +1098,9 @@
      «висящего» промиса и провязка кнопок. Вынесена из app.js (И1). Грузится ДО app.js, который
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
-<script src="js/postBuilder.js?v=20261215.4"></script>
+<!-- Блок 4.2: подбор рамки после механизмов (чистое правило, до postBuilder.js). -->
+<script src="js/frameMatch.js?v=20261219.3"></script>
+<script src="js/postBuilder.js?v=20261219.3"></script>
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
 <script src="js/roomLineSync.js?v=20261214.1"></script>
 <script src="js/floorScope.js?v=20261214.1"></script>
@@ -1161,6 +1171,6 @@
 <script src="js/floors.js?v=20261214.2"></script>
 <script src="js/postLibrary.js?v=20261219.1"></script>
 <script src="js/postCompare.js?v=20261219.1"></script>
-<script src="js/app.js?v=20261219.2"></script>
+<script src="js/app.js?v=20261219.3"></script>
 </body>
 </html>
