@@ -53,7 +53,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { Jimp } from "jimp";
-import { buildContentMask, labelComponents, chooseFace } from "./lib/faces.mjs";
+import { buildContentMask, labelComponents, chooseFace, moduleRatioForSeries } from "./lib/faces.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, "..");
@@ -95,6 +95,7 @@ function loadCatalog() {
     .map((p) => ({
       code: p.code,
       name: p.name,
+      series: EPCatalog.productSeries(p),
       span: EPCatalog.mechanismSpan(p),
       url: EPCatalog.productImage(p, { detail: true }),
     }))
@@ -172,7 +173,7 @@ async function main() {
       const { width: w, height: h } = img.bitmap;
       const mask = buildContentMask(img.bitmap);
       const comps = labelComponents(mask, w, h);
-      const dec = chooseFace(comps, m.span, w, h);
+      const dec = chooseFace(comps, m.span, w, h, moduleRatioForSeries(m.series));
       if (dec.decision === "empty") {
         failed.push({ code: m.code, why: "содержимого на фото не найдено" });
       } else if (dec.decision === "fallback") {

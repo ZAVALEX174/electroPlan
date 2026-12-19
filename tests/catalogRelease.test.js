@@ -123,7 +123,7 @@ test("настоящий Excel-шаблон: dry-run, выпуск с новой
 test("опубликованная начальная версия точна и принимается браузерным загрузчиком", async () => {
   const cli = await import("../tools/publish-price.mjs");
   const root = path.resolve(__dirname, "..");
-  const sha256 = "4c36ec535022133eddaf48944bde1260db21ddcad9f1dc74686a785cacc9c17e";
+  const sha256 = "47651cda18e4ed1c6c82f9322590edcb307fc071117ccfc901882e2494b2e17c";
   const manifest = { schema: 1, sha256, file: "versions/" + sha256 + ".json", count: 3364 };
   const bytes = fs.readFileSync(path.join(root, "catalog", manifest.file));
   const expected = cli.embeddedProducts(root);

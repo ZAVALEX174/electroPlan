@@ -115,13 +115,14 @@ function renderLibrary(selected) {
   return dom.$("postLibrary").innerHTML;
 }
 
-test("★ renderTemplates: выбрана белая комната → в библиотеке ТОЛЬКО белый пост, чёрный скрыт", () => {
+test("★ renderTemplates (19.12, Вадим): выбрана белая комната → белый идёт первым, но чёрный НЕ скрыт", () => {
   const html = renderLibrary({ kind: "room", id: ROOM_B_WHITE.id });
-  assert.match(html, /Пост белый/, "белый пост цвета комнаты остаётся");
-  assert.doesNotMatch(html, /Пост чёрный/, "чёрный пост чужого цвета не предлагается");
+  assert.match(html, /Пост белый/, "белый пост цвета комнаты виден");
+  assert.match(html, /Пост чёрный/, "чёрный пост чужого цвета остаётся доступен для размещения с автоадаптацией");
+  assert.ok(html.indexOf("Пост белый") < html.indexOf("Пост чёрный"), "подходящий по цвету пост поднимается наверх");
 });
 
-test("★ renderTemplates: выбрана не комната (или ничего) → показываем ВСЁ (п.2)", () => {
+test("★ renderTemplates: выбрана не комната (или ничего) → показываем ВСЁ в исходном порядке", () => {
   const all = renderLibrary(null);
   assert.match(all, /Пост белый/);
   assert.match(all, /Пост чёрный/, "без выбранной комнаты фильтра нет — оба поста на месте");
@@ -129,7 +130,7 @@ test("★ renderTemplates: выбрана не комната (или ничег
   assert.match(onPost, /Пост чёрный/, "выбран пост, а не комната → тоже не сужаем");
 });
 
-test("renderTemplates: белая комната, а белых постов нет → честное сообщение с цветом, не «пока нет»", () => {
+test("renderTemplates (19.12, Вадим): белая комната, в памяти только чёрный пост → чёрный всё равно показан (можно ставить с автоадаптацией)", () => {
   const dom = stand.makeDom();
   const state = { templates: [T_BLACK], rooms: [ROOM_B_WHITE], products: PRODUCTS, selected: { kind: "room", id: ROOM_B_WHITE.id } };
   const ctx = {
@@ -140,8 +141,8 @@ test("renderTemplates: белая комната, а белых постов н�
   };
   stand.run(["frameFacingList", "renderTemplates"], ctx)();
   const html = dom.$("postLibrary").innerHTML;
-  assert.match(html, /Белая/, "назван цвет накладки комнаты, под который постов нет");
-  assert.doesNotMatch(html, /пока нет/, "это НЕ «сохранённых постов пока нет» — посты есть, просто другого цвета");
+  assert.match(html, /Пост чёрный/, "шаблон чужого цвета виден — не прячем заглушкой");
+  assert.doesNotMatch(html, /в памяти нет/, "старой блокирующей заглушки больше нет");
 });
 
 /* ============================ 3. ПОСТАНОВКА: addPending ============================ */
@@ -183,10 +184,14 @@ test("★ addPending: белый пост серии A в белую комна�
   assert.ok(toasts.every(m => !/не размещён/.test(m)), "ошибки размещения нет");
 });
 
-test("★ addPending: замены нет (в серии комнаты нет накладки нужной модульности) → пост НЕ ставим, говорим почему", () => {
+test("★ addPending: замены нет (в серии комнаты нет накладки нужной модульности) → пост ставится с исходным составом и finishWarning", () => {
+  /* Решение владельца 19.12 (Блок 4.3): при невозможности подобрать аналог пост не блокируется —
+     ставится с исходным составом и явно помечается finishWarning («Требует внимания»). */
   const { state, toasts } = placeTemplate({ template: T_WIDE, room: ROOM_B_WHITE });   /* 4М, а в B белых только 2М и 3М */
-  assert.equal(state.posts.length, 0, "пост НЕ размещён с чужой накладкой");
-  assert.ok(toasts.some(m => /не размещён/.test(m) && /Гостиная/.test(m)), "человеку сказано, что и где не нашли: " + JSON.stringify(toasts));
+  assert.equal(state.posts.length, 1, "пост размещён с исходным составом");
+  assert.equal(state.posts[0].frameId, T_WIDE.frameId, "исходная накладка не подменена на чужую");
+  assert.ok(state.posts[0].finishWarning, "пост явно помечен предупреждением finishWarning");
+  assert.ok(toasts.some(m => /Гостиная/.test(m)), "в сообщении названа комната: " + JSON.stringify(toasts));
 });
 
 test("addPending: комната без серии/цвета → накладку НЕ трогаем (пост несёт свою)", () => {
@@ -300,33 +305,33 @@ function renderPropsLibrary(state, dom) {
   return dom.$("postLibrary").innerHTML;
 }
 
-test("★ СВЯЗКА: смена выделения на комнату другого цвета пересобирает #postLibrary по новому цвету", () => {
+test("★ СВЯЗКА (19.12): смена выделения на комнату другого цвета переставляет #postLibrary — подходящий наверх, остальные не скрыты", () => {
   const dom = stand.makeDom();
   const state = { templates: [T_WHITE, T_BLACK], rooms: [ROOM_B_WHITE, ROOM_B_BLACK], products: PRODUCTS,
     selected: { kind: "room", id: ROOM_B_WHITE.id } };
   const whiteView = renderPropsLibrary(state, dom);
-  assert.match(whiteView, /Пост белый/, "выбрана белая комната → в библиотеке белый пост");
-  assert.doesNotMatch(whiteView, /Пост чёрный/, "чёрный пост скрыт");
+  assert.match(whiteView, /Пост белый/, "выбрана белая комната → белый пост виден");
+  assert.match(whiteView, /Пост чёрный/, "чёрный пост тоже доступен");
+  assert.ok(whiteView.indexOf("Пост белый") < whiteView.indexOf("Пост чёрный"), "белый пост идёт первым");
   /* Тот же dom, меняем ТОЛЬКО выделение на чёрную комнату и снова зовём renderProperties. */
   state.selected = { kind: "room", id: ROOM_B_BLACK.id };
   const blackView = renderPropsLibrary(state, dom);
-  assert.match(blackView, /Пост чёрный/, "перевыбор на чёрную комнату → библиотека пересобрана: чёрный пост");
-  assert.doesNotMatch(blackView, /Пост белый/, "белый пост теперь скрыт — список изменился вслед за цветом (снятие renderTemplates() из renderProperties краснит здесь)");
+  assert.match(blackView, /Пост чёрный/, "перевыбор на чёрную комнату → чёрный пост виден");
+  assert.match(blackView, /Пост белый/, "белый пост остаётся доступен для размещения с автоадаптацией");
+  assert.ok(blackView.indexOf("Пост чёрный") < blackView.indexOf("Пост белый"), "чёрный пост поднялся наверх (снятие renderTemplates() из renderProperties краснит здесь)");
 });
 
-test("★ СВЯЗКА (до ранних return): снятие выделения возвращает библиотеку к «показать всё»", () => {
+test("★ СВЯЗКА (до ранних return): снятие выделения возвращает библиотеку к исходному порядку", () => {
   const dom = stand.makeDom();
   const state = { templates: [T_WHITE, T_BLACK], rooms: [ROOM_B_WHITE, ROOM_B_BLACK], products: PRODUCTS,
     selected: { kind: "room", id: ROOM_B_BLACK.id } };
   const blackView = renderPropsLibrary(state, dom);
-  assert.match(blackView, /Пост чёрный/, "исходно выбрана чёрная комната — только чёрный пост");
-  assert.doesNotMatch(blackView, /Пост белый/);
+  assert.ok(blackView.indexOf("Пост чёрный") < blackView.indexOf("Пост белый"), "исходно выбрана чёрная комната → чёрный первый");
   /* Снимаем выделение: renderProperties уходит в ранний return (!state.selected). renderTemplates
-     обязан отработать ДО него — иначе фильтр не сбросится на «показать всё». */
+     обязан отработать ДО него — иначе приоритет комнаты не сбросится. */
   state.selected = null;
   const emptyView = renderPropsLibrary(state, dom);
-  assert.match(emptyView, /Пост белый/, "выделение снято → показываем ВСЁ (перенос renderTemplates() ПОСЛЕ раннего return краснит здесь)");
-  assert.match(emptyView, /Пост чёрный/, "оба поста на месте — фильтр сброшен");
+  assert.ok(emptyView.indexOf("Пост белый") < emptyView.indexOf("Пост чёрный"), "выделение снято → исходный порядок [белый, чёрный] (перенос renderTemplates() ПОСЛЕ раннего return краснит здесь)");
 });
 
 /* ============ 7. СОВМЕСТИМОСТЬ КЛАВИШ С ПОДМЕНЁННОЙ НАКЛАДКОЙ (ОТДЕЛКА-ПОРЯДОК, доводка 16.09) ======
@@ -347,11 +352,12 @@ const ROOM_A_WHITE = { id: "rAw", name: "Гостиная", collection: "A", fra
 const ROOM_N_BLACK = { id: "rNk", name: "Спальня", collection: "N", frameColor: "Чёрная" };
 const ROOM_ONLY_WHITE = { id: "rOw", name: "Прихожая", frameColor: "Белая" };   /* задан ТОЛЬКО цвет, серии нет */
 
-test("★ пост серии N в комнату серии A (клавиши несовместимы) → пост НЕ поставлен, в сообщении обе серии", () => {
+test("★ пост серии N в комнату серии A (клавиши несовместимы) → ставится с исходным составом и finishWarning, в сообщении обе серии", () => {
   const { state, toasts } = placeTemplate({ template: T_N, room: ROOM_A_WHITE, products: COMPAT_PRODUCTS });
-  assert.equal(state.posts.length, 0, "несобираемый пост (клавиши N, накладка A) в проект НЕ добавлен — мутация «при blocked всё же добавить» краснит здесь");
-  const msg = toasts.join(" | ");
-  assert.match(msg, /не размещён/, "человеку сказано, что пост не размещён");
+  assert.equal(state.posts.length, 1, "пост размещён с исходным составом (Блок 4.3, решение 19.12)");
+  assert.equal(state.posts[0].frameId, T_N.frameId, "чужая несобираемая накладка A НЕ подставлена");
+  assert.ok(state.posts[0].finishWarning, "пост явно помечен finishWarning");
+  const msg = (state.posts[0].finishWarning.summary || "") + " | " + toasts.join(" | ");
   assert.match(msg, /«N»/, "названа серия клавиш поста");
   assert.match(msg, /«A»/, "названа серия комнаты");
 });
@@ -392,12 +398,13 @@ test("★ комната задана ТОЛЬКО цветом (серии не
   assert.equal(state.posts[0].frameId, FN3.id, "взята FN3 (серия N), а НЕ FA3 (серия A): мутация «для ветки только-цвет всегда true» взяла бы несовместимую и краснит здесь");
 });
 
-test("комната только цветом, но совместимой накладки этого цвета нет → пост НЕ поставлен", () => {
+test("комната только цветом, но совместимой накладки этого цвета нет → исходный состав + finishWarning", () => {
   /* Убираем FN3 из каталога: под «Белая» остаётся только FA3 (серия A), клавиши N в неё не встают. */
   const products = COMPAT_PRODUCTS.filter(p => p !== FN3);
-  const { state, toasts } = placeTemplate({ template: T_N, room: ROOM_ONLY_WHITE, products });
-  assert.equal(state.posts.length, 0, "совместимой накладки нужного цвета нет → пост не ставим с чужой");
-  assert.match(toasts.join(" | "), /не размещён/, "человеку объяснено");
+  const { state } = placeTemplate({ template: T_N, room: ROOM_ONLY_WHITE, products });
+  assert.equal(state.posts.length, 1, "пост размещён с исходным составом (Блок 4.3)");
+  assert.equal(state.posts[0].frameId, T_N.frameId, "чужая накладка FA3 не подставлена");
+  assert.ok(state.posts[0].finishWarning, "пост помечен finishWarning");
 });
 
 /* ============ 8. РЕАЛЬНЫЙ КАТАЛОГ VIMAR: тот самый дефектный сценарий (браузерный путь) ============
@@ -415,7 +422,7 @@ function loadRuntimeProducts() {
   return win.DataService.getProducts();
 }
 
-test("★ РЕАЛЬНЫЙ КАТАЛОГ: 09673.01 + 09001×3 → комната Arke/Белая = blocked, обе серии в сообщении; → комната Neve Up другого цвета = подмена+совместимость", async () => {
+test("★ РЕАЛЬНЫЙ КАТАЛОГ: 09673.01 + 09001×3 → комната Arke/Белая = исходный состав + finishWarning; → комната Neve Up другого цвета = подмена+совместимость", async () => {
   const products = await loadRuntimeProducts();
   const byCode = code => products.find(p => String(p.code) === code);
   const frameNU = byCode("09673.01"), mechNU = byCode("09001");
@@ -425,11 +432,13 @@ test("★ РЕАЛЬНЫЙ КАТАЛОГ: 09673.01 + 09001×3 → комнат�
   const template = { id: "tNU", name: "Пост Neve Up", frameId: frameNU.id, frameColor: frameNU.frameColor,
     mechanismIds: [mechNU.id, mechNU.id, mechNU.id] };
 
-  /* --- в комнату Arke/Белая: клавиши Neve Up в накладку Arke по правилу конструктора не встают --- */
+  /* --- в комнату Arke/Белая: клавиши Neve Up в накладку Arke не встают → исходный состав + finishWarning --- */
   const roomArke = { id: "rArke", name: "Гостиная", collection: "Arke", frameColor: "Белая" };
-  const blocked = placeTemplate({ template, room: roomArke, products });
-  assert.equal(blocked.state.posts.length, 0, "пост Neve Up НЕ добавлен в комнату Arke (несобираемый состав)");
-  const msg = blocked.toasts.join(" | ");
+  const warned = placeTemplate({ template, room: roomArke, products });
+  assert.equal(warned.state.posts.length, 1, "пост Neve Up размещён с исходным составом (Блок 4.3)");
+  assert.equal(warned.state.posts[0].frameId, frameNU.id, "исходная накладка Neve Up не подменена на несобираемую Arke");
+  assert.ok(warned.state.posts[0].finishWarning, "пост явно помечен предупреждением finishWarning");
+  const msg = (warned.state.posts[0].finishWarning.summary || "") + " | " + warned.toasts.join(" | ");
   assert.match(msg, /Neve Up/, "в сообщении серия клавиш поста (Neve Up)");
   assert.match(msg, /Arke/, "в сообщении серия комнаты (Arke)");
 
@@ -539,15 +548,14 @@ const HM1 = { id: 931, kind: "mechanism", active: true, series: ["H"], moduleSpa
 const H_PRODUCTS = [HIT4, HDE4, HM3, HM1];
 const T_H_IT = { id: "tH", name: "Пост H 4М", frameId: HIT4.id, frameColor: "Белая", mechanismIds: [HM3.id, HM1.id] };
 
-test("★ addPending: единственный кандидат — немецкая 2+2, куда клавиша 3М НЕ собирается → пост НЕ размещён", () => {
-  /* Пост (клавиши 3М+1М) итальянской сплошной 4М. Немецкая комната: своей (IT) накладки в пуле нет,
-     единственный кандидат HDE4 принимает клавиши ПО СЕРИИ, но физически это 2+2 — клавиша 3М легла бы
-     через импост (distributePosts valid=false), конструктор такой пост сохранить не даёт. Значит кандидат
-     не считается, собираемого нет → пост не размещён (прежний случай «подходящей накладки нет»). */
-  const { state, toasts } = placeTemplate({ template: T_H_IT, room: { id: "rHde", name: "Немецкая H", collection: "H", frameColor: "Белая", standard: "DE" }, products: H_PRODUCTS });
-  assert.equal(state.posts.length, 0,
-    "несобираемый кандидат — не кандидат: пост НЕ размещён; мутация «принять без проверки собираемости» поставила бы HDE4 (несобираемый) и краснит здесь");
-  assert.match(toasts.join(" | "), /не размещён/, "человеку сказано прежним текстом");
+test("★ addPending: единственный кандидат — немецкая 2+2, куда клавиша 3М НЕ собирается → исходная накладка + finishWarning", () => {
+  /* Пост (клавиши 3М+1М) итальянской сплошной 4М. Немецкая комната: единственный кандидат HDE4 (2+2)
+     физически не вмещает клавишу 3М (distributePosts valid=false) → накладка HDE4 НЕ подставляется,
+     пост остаётся с исходной HIT4 и помечается finishWarning (Блок 4.3, решение 19.12). */
+  const { state } = placeTemplate({ template: T_H_IT, room: { id: "rHde", name: "Немецкая H", collection: "H", frameColor: "Белая", standard: "DE" }, products: H_PRODUCTS });
+  assert.equal(state.posts.length, 1, "пост размещён с исходным составом");
+  assert.equal(state.posts[0].frameId, HIT4.id, "несобираемый кандидат HDE4 НЕ подставлен; мутация «принять без проверки собираемости» поставила бы HDE4 и краснит здесь");
+  assert.ok(state.posts[0].finishWarning, "пост явно помечен finishWarning");
 });
 
 test("★ addPending (контроль): тот же пост в ИТАЛЬЯНСКУЮ комнату H → накладка собирается, пост размещён", () => {

@@ -135,6 +135,9 @@ function attach(ctx) {
       const boxUnit = comp.box || comp.boxFallback;
       const boxText = boxUnit ? `${comp.boxCount} × ${money(boxUnit.price)}` : (comp.boxCount ? `${comp.boxCount} шт.` : "—");
       const priceText = moneyShown(postTotalCost(p, light));
+      const warnBadge = p.finishWarning
+        ? `<div class="compare-card-warn" title="${esc(p.finishWarning.summary || "Требует внимания")}">Требует внимания</div>`
+        : "";
 
       return `<article class="compare-card" data-compare-post="${esc(id)}">`
         + `<div class="compare-card-head">`
@@ -142,6 +145,7 @@ function attach(ctx) {
         + `<button type="button" class="compare-card-close" data-compare-unpin="${esc(id)}" aria-label="Открепить пост" title="Открепить">×</button>`
         + `</div>`
         + `<div class="compare-card-where">${esc(where)}</div>`
+        + warnBadge
         + `<div class="compare-card-thumb">${assembledPostHtml(p, { size: "sm" })}</div>`
         + `<dl class="compare-card-meta">`
         + `<dt>Накладка</dt><dd>${esc(frameInfo.displayName)}</dd>`

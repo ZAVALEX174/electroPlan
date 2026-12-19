@@ -51,7 +51,7 @@
    имени. Вызывается один раз из app.js — ДО EPRooms.attach (см. граблю 1). */
 function attach(ctx){
 const {
-  $,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
+  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms,renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,updateObjectRoom,
@@ -265,20 +265,21 @@ function makeDraggable(el,obj,kind){
          каждый пост попадает в комнату, куда переехал его центр, и сумма сметы ей соответствует. Шаг
          истории один: beginGesture глушил промежуточные фиксации, endGesture снят (endInteraction),
          а save-параметр даёт РОВНО один scheduleSave — второго в конце не нужно (ранний return). */
-      refreshAfterRoomAssignments(renderRooms, scheduleSave);
+      refreshAfterRoomAssignments(renderRooms);
       updateStatus("Группа постов перенесена");
-      /* К4в: предупреждаем о несовпадении стены только по тем членам, чья комната сменилась (решение
-         владельца 3). Привязку к комнатам уже пересчитал refreshAfterRoomAssignments — roomId свежий. */
-      if(typeof warnWallMismatch==="function"){
-        const changed=group.filter(m=>(m.obj.roomId??null)!==(m.beforeRoomId??null)).map(m=>m.obj);
-        if(changed.length)warnWallMismatch(changed);
-      }
+      /* Блок 4.3 + К4в: адаптируем отделку и предупреждаем о несовпадении стены только для постов,
+         чья комната реально сменилась при переносе, и сохраняем всё одним шагом истории. */
+      const changed=group.filter(m=>(m.obj.roomId??null)!==(m.beforeRoomId??null)).map(m=>m.obj);
+      if(changed.length&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange(changed);
+      scheduleSave();
+      if(changed.length&&typeof warnWallMismatch==="function")warnWallMismatch(changed);
       return;
     }else{
       /* финальную привязку считаем свежей картой (updateObjectRoom): объект мог уехать за
          габарит превью-карты; она годится только для подсветки на лету, не для итога */
       const before=obj.roomId??null;
       const room=updateObjectRoom(obj);
+      if(kind==="post"&&(obj.roomId??null)!==before&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange([obj]);
       renderRooms();renderGroupLinks();renderProperties();renderSummary();
       updateStatus(room?`Объект прикреплён к комнате: ${room.name}`:"Объект находится вне назначенных комнат");
       /* К4в: одиночный перенос ПОСТА — предупреждение, только если комната сменилась (решение владельца 3). */

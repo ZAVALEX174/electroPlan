@@ -1033,7 +1033,10 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
   const replaceSlotSpan=replacingSlot?(mechanismSpan(product(replacingSlot.id))||1):0;
   const replaceIndex=replacingSlot?Number(target.index):null;
   const poolRes=EPFrameMatch.catalogPoolForMechs(allMechanisms,poolFrames,state.builder.slots,Object.assign({},matchDeps,{replaceSlotSpan,replaceIndex}));
-  const colorFiltered=EPCatalog.productsForRoom(poolRes.mechanisms,builderInnardsFilter());
+  const innardsFilter=builderInnardsFilter();
+  const colorFiltered=(innardsFilter.elementColor&&typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt&&typeof EPPostFinishAdapt.filterMechsByFrameColor==="function")
+    ?EPPostFinishAdapt.filterMechsByFrameColor(poolRes.mechanisms,innardsFilter.elementColor)
+    :EPCatalog.productsForRoom(poolRes.mechanisms,innardsFilter);
   const roomMechColor=state.builder.restrictInnardsColor?((builderFilterRoom()||{}).mechColor||null):null;
   const byMechanismColor=roomMechColor
     ?EPMechColor.filter(colorFiltered,roomMechColor,{colorOf:EPMechColor.colorOf,keyOf:EPCatalog.facingColorKey})
@@ -1042,6 +1045,11 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
   const innardsColor=roomMechColor||(state.builder.restrictInnardsColor?EPRoom.roomFrameFacing(builderFilterRoom(),"frameColor",frameFacingList("frameColor")):null);
   {const lbl=$("builderRestrictColorLabel");if(lbl){const labelColor=(builderFilterRoom()||{}).mechColor||null;lbl.textContent=labelColor?EPMechColor.checkboxLabel(labelColor):"Только клавиши, розетки и механизмы в цвет накладки";}}
 
+  const finishWarnPlaced=state.builder.editingPlacedId?(state.posts||[]).find(x=>x.id===state.builder.editingPlacedId):null;
+  const finishWarnData=finishWarnPlaced&&finishWarnPlaced.finishWarning;
+  const finishWarnHtml=finishWarnData
+    ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
+    :"";
   const mechNoticeHtml=placedDiscontinued.length
     ?`<div class="builder-notice" role="status"><strong>Механизм снят с производства</strong><span>${esc(placedDiscontinued.map(m=>m.code||"без артикула").join(", "))} — больше не выпускается и новым постам не предлагается. В этом посте механизм оставлен — смета считается по нему.</span></div>`
     :"";
@@ -1070,7 +1078,7 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
     }else if(rawIds.length){
       noFrameHtml=`<div class="builder-notice" role="status"><strong>${esc(hint.title)}</strong><span>${esc(hint.text)}</span></div>`;
     }
-    const err=noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
+    const err=finishWarnHtml+noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
     builderCtx=poolEmpty
       ? {mechs:[],seriesCount:0,keepMechs:[],missingMechIds,addMax:0,maxPostCap:0,remaining:0,occupied:match.occupied,maxCapacity:0,mechsMode:true,frame:null,errorHtml:err,frameMissing:true,framePoolEmpty:true}
       : {mechs:catalogMechs,seriesCount:poolRes.mechanisms.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs:allMechanisms.concat(placedDiscontinued),missingMechIds,addMax:poolRes.maxAddSpan,maxPostCap:poolRes.maxReplaceSpan,remaining:poolRes.maxAddSpan,occupied:match.occupied,maxCapacity:poolRes.maxCapacity,mechsMode:true,frame:null,errorHtml:err,frameMissing:false,framePoolEmpty:false};
@@ -1105,7 +1113,7 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
   const frameNoticeHtml=frameDiscontinued
     ?`<div class="builder-notice" role="status"><strong>Накладка снята с производства</strong><span>Артикул ${esc(selectedFrame.code||"")} больше не выпускается и новым постам не предлагается. В этом посте накладка оставлена — при желании выберите активную замену выше.</span></div>`
     :"";
-  const err=frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame);
+  const err=finishWarnHtml+frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame);
   builderCtx={mechs:catalogMechs,seriesCount:poolRes.mechanisms.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs:allMechanisms.concat(placedDiscontinued),missingMechIds,addMax:poolRes.maxAddSpan,maxPostCap:poolRes.maxReplaceSpan,remaining:poolRes.maxAddSpan,occupied:match.occupied,maxCapacity:poolRes.maxCapacity,mechsMode:true,frame:selectedFrame,errorHtml:err};
   renderBuilderCatalog();
   renderBuilderComposition(selectedFrame,builderCtx.errorHtml,light,draft);
@@ -1366,7 +1374,10 @@ function renderBuilder(){
      а не механизм на суппорте). Признак — EPThermoSensor.isSensorMechanism (группа «Термодатчик» из
      данных). Убираем ТОЛЬКО из каталога карточек; mechs/keepMechs (fit/упаковка) не трогаем — если
      датчик уже стоит в слоте старого поста руками, он остаётся и считается как есть (реальных таких нет). */
-  const colorFiltered=EPCatalog.productsForRoom(mechs,builderInnardsFilter());
+  const innardsFilter=builderInnardsFilter();
+  const colorFiltered=(innardsFilter.elementColor&&typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt&&typeof EPPostFinishAdapt.filterMechsByFrameColor==="function")
+    ?EPPostFinishAdapt.filterMechsByFrameColor(mechs,innardsFilter.elementColor)
+    :EPCatalog.productsForRoom(mechs,innardsFilter);
   /* К12 ч.3: цвет механизмов комнаты сужает начинку ОТДЕЛЬНО — бесцветные видны всегда (EPMechColor.filter,
      §7.1). К EPMechColor обращаемся только при заданном цвете, чтобы окна без него его не требовали. */
   const roomMechColor=state.builder.restrictInnardsColor?((builderFilterRoom()||{}).mechColor||null):null;
@@ -1476,6 +1487,11 @@ function renderBuilder(){
      refreshBuilderLighting сохранит его при точечной перерисовке групп света; если вдобавок есть
      ошибка раскладки, обе строки показываются вместе. Класс .builder-notice отличает пометку от
      красной .builder-error. */
+  const finishWarnPlaced=state.builder.editingPlacedId?(state.posts||[]).find(x=>x.id===state.builder.editingPlacedId):null;
+  const finishWarnData=finishWarnPlaced&&finishWarnPlaced.finishWarning;
+  const finishWarnHtml=finishWarnData
+    ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
+    :"";
   const frameNoticeHtml=frameDiscontinued
     ?`<div class="builder-notice" role="status"><strong>Накладка снята с производства</strong><span>Артикул ${esc(selectedFrame.code||"")} больше не выпускается и новым постам не предлагается. В этом посте накладка оставлена: изделие могло быть заложено в проект до снятия и физически существует — смета считается по ней. При желании выберите замену в поле «Накладка».</span></div>`
     :"";
@@ -1502,7 +1518,7 @@ function renderBuilder(){
   /* mechs каталога = catalogMechs (суженное под цвет комнаты); seriesCount — сколько было ДО цвета,
      чтобы renderBuilderCatalog отличил «начинка обнулилась цветом» от «каталог не загружен».
      innardsColor — цвет накладки комнаты, которым сузили (для объяснения словами). */
-  builderCtx={mechs:catalogMechs,seriesCount:mechs.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs,missingMechIds,addMax,maxPostCap,remaining,frame:selectedFrame,errorHtml:frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame)};
+  builderCtx={mechs:catalogMechs,seriesCount:mechs.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs,missingMechIds,addMax,maxPostCap,remaining,frame:selectedFrame,errorHtml:finishWarnHtml+frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame)};
   renderBuilderCatalog();
   renderBuilderComposition(selectedFrame,builderCtx.errorHtml,light,draft);
   /* Сохранять можно, только когда сборка физически собирается (никакой механизм не шире поста
@@ -2237,6 +2253,18 @@ async function savePostBuilder(){
        «без» не используем — пишем/читаем ровно строку "off". */
     if(state.builder.thermoSensor==="off")post.thermoSensor="off";
     else delete post.thermoSensor;
+    /* Блок 4.3: перепроверяем предупреждение отделки после ручной правки — если пост теперь
+       соответствует отделке комнаты (или комнаты нет), снимаем finishWarning. */
+    if(typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt&&typeof EPPostFinishAdapt.recheckPostWarning==="function"){
+      const placedRoom=post.roomId!=null?(state.rooms||[]).find(r=>r.id===post.roomId):null;
+      const nextWarn=EPPostFinishAdapt.recheckPostWarning(post,placedRoom,{
+        product,frameProduct,byKind,roomCatalogFilter,
+        productSeries,frameSlotCount,mechanismSpan,
+        spanForFrame:typeof spanForFrame==="function"?spanForFrame:undefined
+      });
+      if(nextWarn)post.finishWarning=nextWarn;
+      else delete post.finishWarning;
+    }
     renderAll();renderProperties();renderSummary();
     toast(wallChanged&&scope==="sameType"?"Обновлён пост и все однотипные посты":"Пост на плане обновлён");
   }else{

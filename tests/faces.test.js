@@ -134,3 +134,18 @@ test("expectedAspect/aspectDeviation: 1М → 0.5, 2М → 1.0", () => {
   assert.equal(F.aspectDeviation(comp(0, 0, 39, 79), 1), 0);   // 40/80=0.5 = ожидаемому
   assert.ok(Math.abs(F.aspectDeviation(comp(0, 0, 39, 79), 2) - 0.5) < 1e-9);
 });
+
+test("Linea (22,5×52,8 мм): 1М пропорции ~0.42 центрируется и не срезается сверху как крышка", () => {
+  assert.equal(F.moduleRatioForSeries(["Linea"]), F.LINEA_MODULE_RATIO);
+  assert.equal(F.moduleRatioForSeries(["Arke"]), F.MODULE_RATIO);
+  assert.equal(F.moduleRatioForSeries([]), F.MODULE_RATIO);
+  // Реальный габарит 1М Linea (например 30066.G / 30181.G): 84×200 (аспект 0.42) с полями 4% сверху и снизу
+  const c = comp(8, 8, 91, 207); // 84×200 в кадре 100×216
+  const dec = F.chooseFace([c], 1, 100, 216, F.moduleRatioForSeries(["Linea"]));
+  assert.equal(dec.decision, "face");
+  assert.equal(dec.fit, true, "1М Linea попадает в допуск своей серии");
+  const [, top, , height] = dec.face;
+  const bottomMargin = 100 - (top + height);
+  assert.ok(top < 8, `верх не срезан (было ~20% при 0.50), получили top=${top}`);
+  assert.ok(Math.abs(top - bottomMargin) <= 1.5, `лицо симметрично по вертикали: top=${top}, bottomMargin=${bottomMargin}`);
+});

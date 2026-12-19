@@ -202,16 +202,17 @@ test("★ контроль (null не навязывает стандарт): DE
 /* КОНТРОЛЬ: в выбранном стандарте накладки этой отделки нет — ведём себя как обычная подмена без неё.
    Пост 30654.40 (Reflex, IT, DE-двойника нет) со standardChoice "DE" в IT-комнату Reflex: пул по DE
    пуст → собираемого кандидата нет → пост НЕ размещён прежним текстом (ничего нового не придумываем). */
-test("★ край: standardChoice DE, но DE-накладки отделки нет (Reflex) → пул пуст, пост НЕ размещён прежним текстом", () => {
+test("★ край: standardChoice DE, но DE-накладки отделки нет (Reflex) → исходная накладка + finishWarning", () => {
   const reflex = byCode("30654.40");
   assert.ok(reflex && reflex.standard.toUpperCase() === "IT", "предпосылка: 30654.40 Reflex IT, DE-двойника нет");
   assert.equal(EPPostStandard.twinOf(reflex, PRODUCTS.filter(p => p.kind === "frame" && p.active !== false)), null,
     "у Reflex DE-двойника нет");
   const template = { id: "t5", name: "Пост", frameId: reflex.id, frameColor: reflex.frameColor, mechanismIds: [...FILL4], standardChoice: "DE" };
   const room = { id: "rRf", name: "Reflex", collection: "Linea", frameColor: reflex.frameColor, standard: "IT" };
-  const { state, toasts } = placeTemplate({ template, room });
-  assert.equal(state.posts.length, 0, "DE-пула в этой отделке нет → пост не ставим с чужой накладкой");
-  assert.match(toasts.join(" | "), /не размещён/, "прежний текст блокировки, нового сообщения не вводим");
+  const { state } = placeTemplate({ template, room });
+  assert.equal(state.posts.length, 1, "DE-пула в этой отделке нет → пост ставится с исходной накладкой и finishWarning (Блок 4.3)");
+  assert.equal(state.posts[0].frameId, reflex.id, "исходная накладка 30654.40 сохранена");
+  assert.ok(state.posts[0].finishWarning, "пост явно помечен finishWarning");
 });
 
 /* ============ 3. КОПИРОВАНИЕ: standardChoice едет в копию (deepClone, не в SERVING_FIELDS) ============ */

@@ -29,22 +29,29 @@ function groupMeta(template, deps) {
   return { key, label, order: 0 };
 }
 
-/* Группировка списка шаблонов с сохранением порядка карточек внутри каждой группы. */
+/* Группировка списка шаблонов с сохранением порядка карточек внутри каждой группы.
+   Если передан предикат deps.prefer(template), группы с подходящими шаблонами поднимаются
+   наверх списка, но остальные группы НЕ скрываются (решение Вадима 30.11 + владельца 19.12:
+   один шаблон можно размещать в комнату любой отделки с автоадаптацией). */
 function groupTemplates(templates, deps) {
   const list = Array.isArray(templates) ? templates : [];
+  const prefer = deps && typeof deps.prefer === "function" ? deps.prefer : null;
   const byKey = new Map();
   list.forEach(t => {
     if (!t) return;
     const meta = groupMeta(t, deps);
     let g = byKey.get(meta.key);
     if (!g) {
-      g = { key: meta.key, label: meta.label, order: meta.order, items: [] };
+      g = { key: meta.key, label: meta.label, order: meta.order, preferred: false, items: [] };
       byKey.set(meta.key, g);
     }
+    if (prefer && prefer(t)) g.preferred = true;
     g.items.push(t);
   });
   return [...byKey.values()].sort((a, b) =>
-    a.order - b.order || a.label.localeCompare(b.label, "ru-RU")
+    (b.preferred ? 1 : 0) - (a.preferred ? 1 : 0)
+    || a.order - b.order
+    || a.label.localeCompare(b.label, "ru-RU")
   );
 }
 
@@ -78,7 +85,7 @@ function renderGroupsHtml(groups, opts) {
   return list.map(g => {
     const isCollapsed = collapsed.has(g.key);
     const cards = g.items.map(renderCard).join("");
-    return `<section class="lib-group${isCollapsed ? " is-collapsed" : ""}" data-lib-group="${esc(g.key)}">`
+    return `<section class="lib-group${isCollapsed ? " is-collapsed" : ""}${g.preferred ? " is-room-match" : ""}" data-lib-group="${esc(g.key)}"${g.preferred ? ' data-room-match="1"' : ""}>`
       + `<button type="button" class="lib-group-head" data-lib-toggle="${esc(g.key)}" aria-expanded="${isCollapsed ? "false" : "true"}">`
       + `<span class="lib-group-arrow" aria-hidden="true"></span>`
       + `<span class="lib-group-name">${esc(g.label)}</span>`
@@ -89,7 +96,56 @@ function renderGroupsHtml(groups, opts) {
   }).join("");
 }
 
-const api = { PREF_KEY, groupMeta, groupTemplates, readCollapsed, toggleCollapsed, renderGroupsHtml };
+/* Целевой объект отделки комнаты для превью карточек: если у комнаты > 1 варианта отделки
+   и пользователь переключил вкладку на конкретный вариант в свойствах, подстраиваем превью
+   под активный вариант (не мутируя саму комнату). Для одновариантной комнаты — сама комната. */
+function previewTargetRoom(room, activeIndex, variants) {
+  if (!room) return null;
+  if (!Array.isArray(variants) || variants.length <= 1) return room;
+  const idx = Number.isInteger(activeIndex) && activeIndex >= 0 && activeIndex < variants.length ? activeIndex : 0;
+  const v = variants[idx];
+  if (!v || typeof v !== "object") return room;
+  return Object.assign({}, room, {
+    standard: v.standard,
+    collection: v.collection,
+    frameMaterial: v.frameMaterial,
+    frameShape: v.frameShape,
+    frameColor: v.frameColor,
+    mechColor: v.mechColor,
+    moreVariants: []
+  });
+}
+
+/* Виртуальный вид шаблона под выделенную комнату (решение владельца 19.12, вариант 2):
+   не мутирует исходный template и не плодит копии в библиотеке — возвращает новый объект
+   для превью и группировки, адаптированный единым правилом adaptPostToRoom. Если в комнате
+   нет однозначного аналога (например, розетка в Eikon Vintage), возвращает исходный шаблон
+   и неблокирующий warning. */
+function previewForRoom(template, room, deps) {
+  if (!template) return { template, adapted: false, warning: null };
+  const d = deps || {};
+  if (!room || typeof d.adaptPostToRoom !== "function") {
+    return { template, adapted: false, warning: null };
+  }
+  const res = d.adaptPostToRoom(template, room);
+  if (!res) return { template, adapted: false, warning: null };
+  if (res.ok && res.changed) {
+    const view = Object.assign({}, template, {
+      frameId: res.frameId != null ? res.frameId : template.frameId,
+      mechanismIds: Array.isArray(res.mechanismIds) ? res.mechanismIds.slice() : template.mechanismIds
+    });
+    delete view.frameColor;
+    if (res.flatHalves !== undefined) view.flatHalves = res.flatHalves;
+    else if (Object.prototype.hasOwnProperty.call(res, "flatHalves")) delete view.flatHalves;
+    return { template: view, adapted: true, warning: null };
+  }
+  if (!res.ok && res.warning) {
+    return { template, adapted: false, warning: res.warning };
+  }
+  return { template, adapted: false, warning: null };
+}
+
+const api = { PREF_KEY, groupMeta, groupTemplates, readCollapsed, toggleCollapsed, renderGroupsHtml, previewTargetRoom, previewForRoom };
 if (typeof window !== "undefined") window.EPPostLibrary = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

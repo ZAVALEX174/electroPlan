@@ -128,14 +128,14 @@ test("★ А2(4): накладка не подошла ни одному → п�
   assert.ok(!res.blocked, "пост не заблокирован — есть собираемый вариант");
 });
 
-test("★ А2(5): не встаёт НИ В ОДИН вариант → blocked (текст от первого варианта)", () => {
+test("★ А2(5): не встаёт НИ В ОДИН вариант → frameId:null и finishWarning (текст называет комнату)", () => {
   /* Клавиши серии B, но оба варианта — серии A (в накладку A клавиши B не встают нигде). */
   const room = { id: "rblk", name: "Кладовка", collection: "A", frameColor: "Белая", moreVariants: [{ collection: "A", frameColor: "Чёрная" }] };
   const template = { id: "t", name: "Пост B", frameId: FC2.id, frameColor: "Белая", mechanismIds: [MB.id, MB.id] };
   const res = placeFrame(template, room);
-  assert.equal(res.frameId, undefined, "не подменён");
-  assert.equal(res.blocked, true, "заблокирован — ни в один вариант не встаёт");
-  assert.match(res.message, /Кладовка/, "текст называет комнату (от первого варианта)");
+  assert.equal(res.frameId, null, "не подменён");
+  assert.ok(res.finishWarning, "выставлено предупреждение finishWarning (Блок 4.3, решение 19.12)");
+  assert.match(res.finishWarning.summary + " " + (res.finishWarning.roomName || ""), /Кладовка/, "предупреждение называет комнату");
 });
 
 /* ============================ Б1. ЧИСТЫЙ: templateFitsRoomColors ============================ */
@@ -176,31 +176,35 @@ function renderLibrary(room, selected) {
   return dom.$("postLibrary").innerHTML;
 }
 
-test("★ Б2: комната с вариантами «Белая» и «Чёрная» → видны ОБА поста (белый и чёрный), зелёный скрыт", () => {
+test("★ Б2 (19.12, Вадим): комната с вариантами «Белая» и «Чёрная» → оба подходящих сверху, зелёный остаётся ниже", () => {
   const room = { id: "rWK", name: "Спальня", frameColor: "Белая", moreVariants: [{ frameColor: "Чёрная" }] };
   const html = renderLibrary(room, { kind: "room", id: room.id });
   assert.match(html, /Пост белый/, "цвет варианта №1");
-  assert.match(html, /Пост чёрный/, "цвет варианта №2 — тоже виден (ХОТЯ БЫ один вариант)");
-  assert.doesNotMatch(html, /Пост зелёный/, "зелёного нет ни в одном варианте — скрыт");
+  assert.match(html, /Пост чёрный/, "цвет варианта №2");
+  assert.match(html, /Пост зелёный/, "зелёный не скрыт — доступен для размещения с автоадаптацией");
+  assert.ok(html.indexOf("Пост белый") < html.indexOf("Пост зелёный"), "подходящие выше остальных");
+  assert.ok(html.indexOf("Пост чёрный") < html.indexOf("Пост зелёный"), "оба варианта выше остальных");
 });
 
-test("★ Б2: один из вариантов БЕЗ цвета → показываем ВСЁ (вариант без цвета принимает любой пост)", () => {
+test("★ Б2: один из вариантов БЕЗ цвета → показываем ВСЁ в исходном порядке", () => {
   const room = { id: "rAny", name: "Прихожая", frameColor: "Белая", moreVariants: [{ collection: "A" }] };
   const html = renderLibrary(room, { kind: "room", id: room.id });
   assert.match(html, /Пост белый/);
   assert.match(html, /Пост чёрный/);
-  assert.match(html, /Пост зелёный/, "вариант без цвета → библиотека не сужается");
+  assert.match(html, /Пост зелёный/, "вариант без цвета → библиотека не переупорядочивается и не сужается");
 });
 
-test("Б2: одновариантная белая комната → только белый (байт-в-байт прежнего одноцветного поведения)", () => {
+test("Б2 (19.12): одновариантная белая комната → белый сверху, остальные доступны ниже", () => {
   const room = { id: "rW", name: "Кухня", frameColor: "Белая" };
   const html = renderLibrary(room, { kind: "room", id: room.id });
   assert.match(html, /Пост белый/);
-  assert.doesNotMatch(html, /Пост чёрный/);
-  assert.doesNotMatch(html, /Пост зелёный/);
+  assert.match(html, /Пост чёрный/);
+  assert.match(html, /Пост зелёный/);
+  assert.ok(html.indexOf("Пост белый") < html.indexOf("Пост чёрный"));
+  assert.ok(html.indexOf("Пост белый") < html.indexOf("Пост зелёный"));
 });
 
-test("Б2: белых/чёрных постов нет под цвета вариантов → честное сообщение с ОБОИМИ цветами", () => {
+test("Б2 (19.12): в памяти только зелёный пост при бело-чёрной комнате → зелёный показан без блокирующей заглушки", () => {
   const dom = stand.makeDom();
   const room = { id: "rWK", name: "Спальня", frameColor: "Белая", moreVariants: [{ frameColor: "Чёрная" }] };
   const state = { templates: [LT_GREEN], rooms: [room], products: PRODUCTS, selected: { kind: "room", id: room.id } };
@@ -212,7 +216,6 @@ test("Б2: белых/чёрных постов нет под цвета вар�
   };
   stand.run(["frameFacingList", "renderTemplates"], ctx)();
   const html = dom.$("postLibrary").innerHTML;
-  assert.match(html, /Белая/, "назван цвет варианта №1");
-  assert.match(html, /Чёрная/, "назван цвет варианта №2");
-  assert.doesNotMatch(html, /пока нет/, "посты есть, просто другого цвета — не «пока нет»");
+  assert.match(html, /Пост зелёный/, "шаблон другого цвета остаётся доступен");
+  assert.doesNotMatch(html, /в памяти нет/, "нет блокирующей заглушки");
 });

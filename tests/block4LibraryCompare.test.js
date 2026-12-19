@@ -37,6 +37,13 @@ test("EPPostLibrary.groupTemplates: группирует по «Серия · Ц
   assert.deepEqual(groups.map(g => g.label), ["Eikon Evo · Антрацит", "Linea · Белый", "Без накладки"]);
   assert.deepEqual(groups[1].items.map(t => t.id), ["t1", "t4"], "порядок внутри группы сохраняется");
   assert.deepEqual(groups[2].items.map(t => t.id), ["t2"]);
+
+  const prioritized = EPPostLibrary.groupTemplates(templates, { ...deps, prefer: t => t.frameId === 1 || t.frameId === 3 });
+  assert.deepEqual(prioritized.map(g => g.label), ["Linea · Белый", "Eikon Evo · Антрацит", "Без накладки"], "группа цвета выделенной комнаты поднимается первой, остальные не скрыты");
+  assert.equal(prioritized[0].preferred, true);
+  assert.equal(prioritized[1].preferred, false);
+  const html = EPPostLibrary.renderGroupsHtml(prioritized, { renderCard: t => `<card>${t.name}</card>` });
+  assert.match(html, /data-room-match="1"/);
 });
 
 test("EPPostLibrary: сворачивание группы сохраняется в prefs и скрывает сетку карточек", () => {
@@ -67,6 +74,44 @@ test("EPPostLibrary: сворачивание группы сохраняетс�
   });
   assert.match(htmlOpen, /aria-expanded="true"/);
   assert.doesNotMatch(htmlOpen, /class="lib-group-grid" hidden>/);
+});
+
+test("EPPostLibrary.previewForRoom: перекрашивает превью под выделенную комнату без мутации шаблона и отдаёт warning при отсутствии аналога", () => {
+  const tpl = { id: "t1", name: "Розетка 2М", frameId: 100, frameColor: "Белая", mechanismIds: [10] };
+  const roomBlack = { id: "r3", name: "Помещение 3", collection: "Linea", frameColor: "Чёрная" };
+  const roomVintage = { id: "r2", name: "Помещение 2", collection: "Eikon Vintage", frameColor: "Белый матовый" };
+
+  // 1. Адаптация к чёрной комнате: превью получает чёрные frameId/mechanismIds, исходный tpl не тронут
+  const pvBlack = EPPostLibrary.previewForRoom(tpl, roomBlack, {
+    adaptPostToRoom: () => ({ ok: true, changed: true, frameId: 200, mechanismIds: [20], warning: null })
+  });
+  assert.equal(pvBlack.adapted, true);
+  assert.equal(pvBlack.warning, null);
+  assert.equal(pvBlack.template.frameId, 200);
+  assert.deepEqual(pvBlack.template.mechanismIds, [20]);
+  assert.equal("frameColor" in pvBlack.template, false, "старый кэш frameColor сброшен — цвет читается из нового frameId");
+  assert.equal(tpl.frameId, 100, "исходный шаблон не мутирован");
+  assert.deepEqual(tpl.mechanismIds, [10]);
+  assert.equal(tpl.frameColor, "Белая");
+
+  // 2. Нет аналога (Vintage): исходный шаблон остаётся, возвращается warning
+  const pvWarn = EPPostLibrary.previewForRoom(tpl, roomVintage, {
+    adaptPostToRoom: () => ({ ok: false, changed: false, warning: { summary: "Требует внимания", reasons: ["Нет аналога для 30208.B"] } })
+  });
+  assert.equal(pvWarn.adapted, false);
+  assert.equal(pvWarn.template, tpl);
+  assert.equal(pvWarn.warning.reasons[0], "Нет аналога для 30208.B");
+
+  // 3. Без комнаты: исходный шаблон
+  const pvNone = EPPostLibrary.previewForRoom(tpl, null, { adaptPostToRoom: () => { throw new Error("must not be called"); } });
+  assert.equal(pvNone.template, tpl);
+  assert.equal(pvNone.adapted, false);
+
+  // 4. previewTargetRoom для многовариантной комнаты берёт активный вариант без мутации комнаты
+  const multiRoom = { id: "rM", collection: "Linea", frameColor: "Белая", moreVariants: [{ collection: "Linea", frameColor: "Чёрная" }] };
+  const target1 = EPPostLibrary.previewTargetRoom(multiRoom, 1, [{ collection: "Linea", frameColor: "Белая" }, { collection: "Linea", frameColor: "Чёрная" }]);
+  assert.equal(target1.frameColor, "Чёрная");
+  assert.equal(multiRoom.frameColor, "Белая", "исходная комната не мутирована");
 });
 
 /* ---------- 2. EPPostCompare: закрепление, связанные проходные и синхронизация ---------- */

@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ElectroPlan — проектирование электрики</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261213.1">
+  <link rel="stylesheet" href="css/styles.css?v=20261219.1">
   <link rel="stylesheet" href="css/floors.css?v=20261214.3">
   <link rel="stylesheet" href="css/floorDialog.css?v=20261213.1">
-  <link rel="stylesheet" href="css/block4.css?v=20261219.3">
+  <link rel="stylesheet" href="css/block4.css?v=20261219.5">
 </head>
 <body>
 <!-- Контурные иконки шапки (P1-1). Один спрайт <symbol>: иконки используют stroke:currentColor и
@@ -959,7 +959,7 @@
   <script src="js/catalog-vimar.js?v=20261107.1"></script>
   <script src="js/catalog-vimar-attrs.js?v=20261031.3"></script>
   <script src="js/catalog-vimar-openings.js?v=20261104.1"></script>
-  <script src="js/catalog-vimar-faces.js?v=20261104.1"></script>
+  <script src="js/catalog-vimar-faces.js?v=20261219.1"></script>
   <script src="js/catalog-vimar-discontinued.js?v=20261107.2"></script>
   <script src="js/catalogRemote.js?v=20261116.1"></script>
   <script src="js/data.js?v=20261116.1"></script>
@@ -1098,9 +1098,11 @@
      «висящего» промиса и провязка кнопок. Вынесена из app.js (И1). Грузится ДО app.js, который
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
+<!-- Блок 4.3: адаптация отделки поста (накладка + механизмы) при размещении, переносе и пересчёте комнаты (чистое правило, до postBuilder/postVariant/app). -->
+<script src="js/postFinishAdapt.js?v=20261219.5"></script>
 <!-- Блок 4.2: подбор рамки после механизмов (чистое правило, до postBuilder.js). -->
 <script src="js/frameMatch.js?v=20261219.3"></script>
-<script src="js/postBuilder.js?v=20261219.3"></script>
+<script src="js/postBuilder.js?v=20261219.5"></script>
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
 <script src="js/roomLineSync.js?v=20261214.1"></script>
 <script src="js/floorScope.js?v=20261214.1"></script>
@@ -1113,7 +1115,7 @@
      canvasEventPoint, placePendingAtEvent, диспетчер canvas.onclick. Вынесено из app.js (И1, кусок 4).
      Грузится ДО app.js, который зовёт EPCanvasInput.attach(ctx) ДО EPRooms.attach (тот берёт из него
      makeDraggable и placePendingAtEvent). -->
-<script src="js/canvasInput.js?v=20261219.1"></script>
+<script src="js/canvasInput.js?v=20261219.4"></script>
 <!-- Распознавание и разметка помещений: инструмент «Разметка» (линии, магниты, сборка помещений
      buildRoomsFromLines) и автоопределение комнат (detectRooms/detectRoomsML), перенос ручных полей
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
@@ -1123,12 +1125,12 @@
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
      app.js, который держит буфер, ловит хоткеи и кладёт готовые посты в state. -->
-<script src="js/postCopy.js?v=20261214.1"></script>
+<script src="js/postCopy.js?v=20261219.4"></script>
 <!-- Копирование постов — оркестровка (Ctrl+C/Ctrl+V): буфер в памяти страницы, copyPosts/pastePosts,
      ответ «буфер не пуст?». Вынесено из app.js (Б9, И2). Грузится ДО app.js, который зовёт
      EPPostCopyUi.attach(ctx) ПОСЛЕ EPCanvasInput.attach (оттуда приходит canvasPointer). -->
 <script src="js/notices.js?v=20261018.1"></script>
-<script src="js/postCopyUi.js?v=20261107.2"></script>
+<script src="js/postCopyUi.js?v=20261219.4"></script>
 <script src="js/projectFile.js?v=20261215.1"></script>
 <script src="js/projectCatalog.js?v=20261115.1"></script>
 <!-- Окно «Данные проекта и КП» (#kpSetupModal): открыть/закрыть, авто-открытие на чистом старте
@@ -1140,7 +1142,7 @@
 <script src="js/packMultipleUi.js?v=20261023.2"></script>
 <!-- Подмена накладки готового поста под варианты отделки комнаты (К8а): EPPostVariant.attach(ctx).
      После posts.js/room.js/roomVariants.js/catalog.js, до app.js, который зовёт attach. -->
-<script src="js/postVariant.js?v=20261112.1"></script>
+<script src="js/postVariant.js?v=20261219.4"></script>
 <!-- Шаблон прайса и проверка файла заказчика (К9): правила столбцов (ч.1), генерация шаблона (ч.2),
      окно «Прайс по шаблону» (ч.3). priceCheckUi подключаем ДО app.js — app.js его только провязывает. -->
 <!-- priceSheet — общий разбор листа прайса (цена/шапка/смещение/модули), один с конвертером (§7.1);
@@ -1169,8 +1171,8 @@
 <script src="js/floorActions.js?v=20261213.4"></script>
 <script src="js/floorFrame.js?v=20261214.1"></script>
 <script src="js/floors.js?v=20261214.2"></script>
-<script src="js/postLibrary.js?v=20261219.1"></script>
-<script src="js/postCompare.js?v=20261219.1"></script>
-<script src="js/app.js?v=20261219.3"></script>
+<script src="js/postLibrary.js?v=20261219.3"></script>
+<script src="js/postCompare.js?v=20261219.4"></script>
+<script src="js/app.js?v=20261219.6"></script>
 </body>
 </html>

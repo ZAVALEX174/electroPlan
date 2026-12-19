@@ -16,9 +16,18 @@
    порог, что в детекторе окон, min(R,G,B) < 245). */
 export const CONTENT_MAX = 245;
 
-/* Физическая пропорция лица модуля VIMAR: ширина/высота = span × (22,5/45) = span × 0.5
-   (модуль 22,5×45 мм). 1М → 0.5, 2М → 1.0, 3М → 1.5. Это геометрия стандарта, не эвристика. */
+/* Физическая пропорция лица модуля VIMAR:
+   • Arke / Eikon / Plana / Neve Up: модуль 22,5×45 мм → ширина/высота = span × (22,5/45) = span × 0.5.
+   • Linea: модуль выше (22,5×52,8 мм) → ширина/высота = span × (22,5/52,8) ≈ span × 0.426.
+   Если для Linea считать по 22,5/45, отношение (0.42/0.50 = 0.84) падает ниже 1−ASPECT_TOL и
+   ветка «откидная крышка» срезает верхние ~16% у всей серии Linea. */
 export const MODULE_RATIO = 22.5 / 45;
+export const LINEA_MODULE_RATIO = 22.5 / 52.8;
+
+export function moduleRatioForSeries(series) {
+  const list = Array.isArray(series) ? series : (series ? [series] : []);
+  return list.includes("Linea") ? LINEA_MODULE_RATIO : MODULE_RATIO;
+}
 
 /* Допуск на попадание пропорции компонента в ожидаемую по span (±15%). Компонент, чья пропорция
    ширина/высота отклоняется от span×0.5 не более чем на ASPECT_TOL, считаем «похожим на лицо
@@ -43,15 +52,15 @@ const round1 = (n) => Math.round(n * 10) / 10;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /* Ожидаемая пропорция лица (ширина/высота) для span модулей. */
-export function expectedAspect(span) {
-  return span * MODULE_RATIO;
+export function expectedAspect(span, moduleRatio = MODULE_RATIO) {
+  return span * moduleRatio;
 }
 
 /* Относительное отклонение пропорции компонента от ожидаемой по span (0 — точное попадание). */
-export function aspectDeviation(comp, span) {
+export function aspectDeviation(comp, span, moduleRatio = MODULE_RATIO) {
   const cw = comp.right + 1 - comp.left;
   const ch = comp.bottom + 1 - comp.top;
-  return Math.abs((cw / ch) / expectedAspect(span) - 1);
+  return Math.abs((cw / ch) / expectedAspect(span, moduleRatio) - 1);
 }
 
 /* Маска «содержимого» из битмапа Jimp ({width,height,data} RGBA): 1 — пиксель не фон. */
@@ -173,10 +182,10 @@ export function labelComponents(mask, w, h, opts = {}) {
    заметно ВЫСОКИХ компонентов (розетка с откинутой крышкой): там лицо прижимается к нижней границе,
    см. ниже. Затем поджимается на TRIM и переводится в % фото. clamped — расчётное лицо оказалось
    выше компонента и урезано до него. */
-export function faceRectFromComponent(comp, span, w, h) {
+export function faceRectFromComponent(comp, span, w, h, moduleRatio = MODULE_RATIO) {
   const bboxW = comp.right + 1 - comp.left;
   const bboxH = comp.bottom + 1 - comp.top;
-  const expect = expectedAspect(span);
+  const expect = expectedAspect(span, moduleRatio);
   let faceH = bboxW / expect;
   const ratio = (bboxW / bboxH) / expect;
   /* Обычно лицо ЦЕНТРИРУЕМ по вертикали — монтажные лапки сверху и снизу симметричны, центр их
@@ -217,9 +226,9 @@ export function faceRectFromComponent(comp, span, w, h) {
  * буквального «лучше всего попадает в пропорцию»: выбор по минимуму отклонения давал победу мелкому
  * обрезку косички, у которого аспект случайно ровно 0.5 (см. 20346). Если в допуск не попал никто —
  * берём наименее отклонившийся (для отчёта помечаем fit=false). */
-export function chooseFace(components, span, w, h) {
+export function chooseFace(components, span, w, h, moduleRatio = MODULE_RATIO) {
   if (!components.length) return { decision: "empty", componentCount: 0 };
-  const withDev = components.map((c) => ({ c, dev: aspectDeviation(c, span) }));
+  const withDev = components.map((c) => ({ c, dev: aspectDeviation(c, span, moduleRatio) }));
   const within = withDev.filter((r) => r.dev <= ASPECT_TOL);
   let pick, fit;
   if (within.length) {
@@ -228,13 +237,13 @@ export function chooseFace(components, span, w, h) {
   } else {
     // ни один не похож на лицо модуля: составная позиция (span>1 и ≥2 «однокнопочных»
     // компонентов, как пара клавиш EnOcean) → фото не годится, уходим в нарисованный фолбэк
-    const like1m = components.filter((c) => aspectDeviation(c, 1) <= ASPECT_TOL);
+    const like1m = components.filter((c) => aspectDeviation(c, 1, moduleRatio) <= ASPECT_TOL);
     if (span > 1 && like1m.length >= 2) {
       return { decision: "fallback", reason: "compound", componentCount: components.length, like1mCount: like1m.length };
     }
     withDev.sort((a, b) => a.dev - b.dev || a.c.left - b.c.left || b.c.area - a.c.area);
     pick = withDev[0]; fit = false;
   }
-  const { face, ratio, clamped } = faceRectFromComponent(pick.c, span, w, h);
+  const { face, ratio, clamped } = faceRectFromComponent(pick.c, span, w, h, moduleRatio);
   return { decision: "face", face, ratio, clamped, fit, comp: pick.c, componentCount: components.length };
 }

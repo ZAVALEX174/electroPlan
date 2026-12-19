@@ -91,51 +91,41 @@ function frameSwapEmptyText(template,room,criteria){
   const list=frameFacingSelectionLabels(criteria).join(", ");
   const mechSeries=templateMechSeries(template);
   const keys=mechSeries?`, в которую встают клавиши этого поста (серия «${mechSeries}»),`:"";
-  return `Для комнаты «${room.name}» (${list}) не нашлось накладки на ${moduleWord(mods)}${keys} — готовый пост не размещён. Соберите пост для этой комнаты или добавьте подходящую накладку.`;
+  return `Для комнаты «${room.name}» (${list}) не нашлось накладки на ${moduleWord(mods)}${keys} — оставлен исходный состав (требует внимания).`;
 }
-/* Подмена накладки готового поста под КОМНАТУ размещения с учётом ВАРИАНТОВ отделки (решение владельца
-   24.10). Возвращает:
-     {frameId:null}          — накладку НЕ меняем: пост лёг вне комнат ЛИБО накладка подходит ХОТЯ БЫ
-                               одному варианту отделки комнаты (менять нечего);
-     {frameId:<id>}          — ни одному варианту не подошла → подмена под ПЕРВЫЙ вариант
-                               (EPRoomVariants.placementIndex→0): нашли накладку той же модульности;
-     {blocked:true,message}  — первый вариант сузил отбор, но накладки нужной серии/цвета/стандарта той
-                               же модульности (в которую встают клавиши поста) нет — пост НЕ ставим.
-
-   Правило (решение владельца 24.10, после двух проверок): подходит ЛЮБОМУ варианту → не трогаем. Ни
-   одному → пробуем варианты ПО ПОРЯДКУ (1, 2, …) и берём ПЕРВЫЙ, под который подмена СОБИРАЕТСЯ (накладка
-   нужной модульности есть и состав в неё встаёт); блокируем, только если не встаёт ни в один. Одновариантная
-   комната (EPRoomVariants.list=[плоские поля]) проходит ровно прежней веткой — один вариант, одна попытка.
-
-   ⚠️ ПОДМЕНА МЕНЯЕТ ТОЛЬКО ТО, ЧЕГО ТРЕБУЕТ ВАРИАНТ. Сначала ищем накладку ТОЙ ЖЕ серии и цвета, что у
-   поста (preferOwnFrame — приём «своё → пул», общий с defaultFrameForRoom), и лишь если такой нет — любую
-   подходящую. Кандидат годится, только если в него СОБИРАЕТСЯ состав поста (EPPosts.distributePosts
-   valid&&full — тот же критерий, что у сохранения в конструкторе) и клавиши встают по серии
-   (frameFitsTemplateMechs). Второго определения «подходит/собирается» не вводим (§7.1). */
+/* Адаптация поста/шаблона под КОМНАТУ размещения с учётом ВАРИАНТОВ отделки (Блок 4.3,
+   решение владельца 19.12): адаптируем И накладку, И механизмы через единый чистый модуль
+   EPPostFinishAdapt.adaptPostToRoom. При отсутствии однозначного аналога НЕ блокируем
+   размещение/вставку — оставляем исходный состав и возвращаем finishWarning («Требует внимания»). */
 function frameForRoomPlacement(template,room){
-  if(!room)return {frameId:null};
+  if(!room)return {frameId:null,finishWarning:null};
+  const FA=(typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt)||(typeof window!=="undefined"&&window.EPPostFinishAdapt);
+  if(FA&&typeof FA.adaptPostToRoom==="function"){
+    const res=FA.adaptPostToRoom(template,room,{
+      product,frameProduct,byKind,roomCatalogFilter,preferOwnFrame,
+      spanForFrame:typeof spanForFrame==="function"?spanForFrame:undefined,
+      productSeries,frameSlotCount,mechanismSpan
+    });
+    if(res.ok){
+      const out={frameId:res.changed?res.frameId:null,finishWarning:null};
+      if(res.changed&&Array.isArray(res.mechanismIds))out.mechanismIds=res.mechanismIds;
+      if(res.changed&&Object.prototype.hasOwnProperty.call(res,"flatHalves")){
+        out.hasFlatHalves=true;
+        out.flatHalves=res.flatHalves;
+      }
+      return out;
+    }
+    return {frameId:null,finishWarning:res.warning};
+  }
   const frame=frameProduct(template.frameId);
   const variants=EPRoomVariants.list(room);
-  /* Б8-д: выбранный РУКАМИ стандарт поста (template.standardChoice "IT"/"DE") перебивает стандарт КОМНАТЫ
-     в критерии отбора накладок — ТЕМ ЖЕ EPPostStandard.criteriaForChoice, что и пул окна поста (§7.1, одно
-     правило). Пост получает накладку ВЫБРАННОГО стандарта в цвете/отделке комнаты, а не теряет стандарт под
-     стандарт комнаты (утверждённое правило: ручной стандарт главнее стандарта комнаты). Нет выбора (старый
-     пост/пост без поля) → критерий комнаты как прежде, поведение байт-в-байт. EPPostStandard — window-глобал
-     (сборщика нет, PLAN 2.2); в vm-вырезке стенда его может не быть → критерий не трогаем (как choice=null). */
   const PS=(typeof EPPostStandard!=="undefined"&&EPPostStandard)||(typeof window!=="undefined"&&window.EPPostStandard);
   const stdChoice=(template.standardChoice==="IT"||template.standardChoice==="DE")?template.standardChoice:null;
   const critOf=variant=>PS?PS.criteriaForChoice(roomCatalogFilter(variant),stdChoice):roomCatalogFilter(variant);
-  /* подходит ХОТЯ БЫ одному варианту отделки → накладку не трогаем. Критерий варианта — critOf(вариант):
-     те же 5 полей отделки, что читает roomCatalogFilter, с подменой стандарта на выбранный руками (выше). */
   const fits=(variant,f)=>placementFits(f,critOf(variant));
-  if(EPRoomVariants.fitIndex(variants,frame,fits)!==-1)return {frameId:null};
-  /* ни одному не подошла → перебор вариантов ПО ПОРЯДКУ, первый, под который подмена собирается. */
+  if(EPRoomVariants.fitIndex(variants,frame,fits)!==-1)return {frameId:null,finishWarning:null};
   const fitsSeries=frameFitsTemplateMechs(template);
   const mechIds=Array.isArray(template.mechanismIds)?template.mechanismIds:[];
-  /* «Собирается ли состав в накладку-кандидат f» — ширину считаем С УЧЁТОМ именно f (К12 ч.4): клавиша
-     22751 занимает одну прорезь, как любой 1-модульный механизм (spanIn тождествен), и подмена считает
-     ширину через тот же шов spanForFrame, что окно поста; для прочих накладок он равен mechanismSpan.
-     typeof-guard: старые стенды ctx без spanForFrame падают на mechanismSpan. Считаем на КАЖДОГО кандидата f отдельно. */
   const assembles=f=>{
     const spanOf=(typeof spanForFrame==="function"?spanForFrame:(()=>mechanismSpan))(f);
     const d=EPPosts.distributePosts(mechIds,f,{product,mechanismSpan:spanOf});
@@ -147,22 +137,14 @@ function frameForRoomPlacement(template,room){
     const pool=EPCatalog.productsForRoom(byKind("frame"),critOf(variants[i]));
     const swap=preferOwnFrame(pool,ownCriteria,p=>EPPosts.pickRoomFrame(template.frameId,p,deps));
     if(swap){
-      /* Б8: пост/копия с отметкой «Расположить вертикально» получает ВЕРТИКАЛЬНЫЙ двойник подменной
-         накладки нужного цвета комнаты — то же единственное правило EPFrameOrientation.oriented; двойника
-         нет (не-LINEA) → сама подмена. «Вертикален ли пост» решает ОДНА функция isVerticalPost: отметка
-         (флаг template.verticalLayout, доезжает через placementFields/глубокую копию) ИЛИ сама накладка
-         поста уже вертикальная — старый пост/шаблон с 30645.* собран вертикалью РУКАМИ до Б8, поля-флага
-         не несёт, но вертикальность видна по накладке. EPFrameOrientation — window-глобал (сборщика нет,
-         PLAN 2.2); в vm-вырезке стенда его может не быть → подмену не ориентируем (прежнее поведение). */
       const FO=(typeof EPFrameOrientation!=="undefined"&&EPFrameOrientation)||(typeof window!=="undefined"&&window.EPFrameOrientation);
       const vertical=!!(FO&&FO.isVerticalPost(frame,template.verticalLayout===true));
       const oriented=(FO&&FO.oriented(swap,byKind("frame"),vertical))||swap;
-      return {frameId:oriented.id};
+      return {frameId:oriented.id,finishWarning:null};
     }
   }
-  /* не встаёт ни в один вариант → блок. Текст — от ПЕРВОГО варианта (как и раньше), с тем же стандартом,
-     по которому шёл подбор (critOf), чтобы сообщение называло реально искавшуюся отделку/стандарт. */
-  return {blocked:true,message:frameSwapEmptyText(template,room,critOf(variants[0]))};
+  const msg=frameSwapEmptyText(template,room,critOf(variants[0]));
+  return {frameId:null,finishWarning:{roomId:room.id,roomName:room.name||"",summary:msg,reasons:[msg]}};
 }
 
 return {frameForRoomPlacement};

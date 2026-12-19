@@ -231,7 +231,7 @@ test("(е) пара «Свет» с № проходной из комнаты �
    вставленным. Две копии «Свет»: одна садится в свою серию (вставлена, в своей комнате её имя снято
    верно), вторая — в комнату чужой серии (Arke) → несобираемо → заблокирована. В перечне должна быть
    ТОЛЬКО вставленная. */
-test("заблокированная копия НЕ попадает в перечень снятых имён (правило только для вставленных)", () => {
+test("копия в чужой серии вставляется с finishWarning, а в своей комнате без него", () => {
   const F = byCode("09673.01"), mech = byCode("09001");   /* Neve Up 3М */
   assert.ok(F && mech, "контрольные артикулы Neve Up на месте");
   const rooms = [{ id: "A", name: "101", x0: 0, x1: 500, collection: "Neve Up", frameColor: "Белая" },
@@ -239,17 +239,16 @@ test("заблокированная копия НЕ попадает в пер�
   const mk = (id, x) => ({ id, number: id === "p1" ? 1 : id === "p2" ? 2 : 3, x, y: 100, roomId: null, name: id,
     frameId: F.id, mechanismIds: [mech.id, mech.id, mech.id], keyGroups: ["Свет", "", ""],
     keyCrossNumbers: ["", "", ""], keyMechanisms: ["", "", ""] });
-  /* Источники p1,p2 в комнате A (своя серия), x=100 и 400 → центр группы 262, разлёт ±150. Уже стоящий
-     пост standB в комнате B с тем же именем — чтобы у заблокированной копии БЫЛО с чем слиться (если бы
-     правило её ошибочно взяло). */
   const w = makeStand({ posts: [mk("p1", 100), mk("p2", 400), mk("standB", 800)], rooms });
   w.copy(["p1", "p2"]);
-  /* Точка 562: копии лягут в 400 (комната A, вставится) и 700 (комната B Arke — несобираемо, блок). */
+  /* Точка 562: копии лягут в 400 (комната A, своя серия) и 700 (комната B Arke — исходный состав + finishWarning). */
   w.paste({ x: 562, y: 112 });
   const placedCopies = w.state.posts.filter(p => p.id.indexOf("g") >= 0);
-  assert.equal(placedCopies.length, 1, "вставлена ровно одна копия (вторая заблокирована в чужой серии)");
-  const cleared = w.ctx._lastPasteClearedNames || [];
-  assert.equal(cleared.length, 1, "в перечне только ВСТАВЛЕННАЯ копия — заблокированная туда не попала");
-  assert.equal(placedCopies[0].roomId, "A", "вставленная копия — в своей комнате A");
-  assert.deepEqual(placedCopies[0].keyGroups, ["", "", ""], "у вставленной копии имя снято (в A уже стоят p1/p2 «Свет»)");
+  assert.equal(placedCopies.length, 2, "обе копии вставлены (Блок 4.3, решение 19.12)");
+  const inA = placedCopies.find(p => p.roomId === "A");
+  const inB = placedCopies.find(p => p.roomId === "B");
+  assert.ok(inA && !inA.finishWarning, "копия в своей комнате A без предупреждения");
+  assert.ok(inB && inB.finishWarning, "копия в чужой серии B помечена finishWarning");
+  assert.equal(inB.frameId, F.id, "у копии B сохранена исходная накладка Neve Up");
+  assert.deepEqual(inA.keyGroups, ["", "", ""], "у вставленной копии A имя снято (в A уже стоят p1/p2 «Свет»)");
 });

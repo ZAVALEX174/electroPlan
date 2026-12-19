@@ -510,24 +510,33 @@ async function init(){
 function renderTemplates(){
   const list=$("postLibrary");
   if(!state.templates.length){list.innerHTML='<div class="library-empty">Сохранённых постов пока нет</div>';return}
-  /* ГОТОВЫЕ ПОСТЫ СУЖАЕМ ПО ЦВЕТУ НАКЛАДКИ ВЫБРАННОЙ КОМНАТЫ (ОТДЕЛКА-ПОРЯДОК, п.5). Комнату берём из
-     выделения на плане (state.selected) — это «выбранная комната» из порядка работ владельца; функция
-     зовётся из renderProperties, поэтому список пересобирается при каждой смене выделения и правке цвета
-     комнаты. Цвет накладки комнаты — тем же EPRoom.roomFrameFacing и списком каталога, что весь E14;
-     совпадение цвета шаблона и комнаты решает EPPosts.templateFitsRoomColor через EPCatalog.facingColorKey
-     (§7.1: одно правило сравнения цвета на весь проект). Комната без цвета / выбрана не комната / комнат
-     нет → roomColor=null → показываем ВСЁ (работу не блокируем, п.2). */
+  /* ГОТОВЫЕ ПОСТЫ ВСЕГДА ДОСТУПНЫ И ПЕРЕКРАШИВАЮТСЯ ПОД ВЫДЕЛЕННУЮ КОМНАТУ (слова Вадима 30.11 +
+     решение владельца 19.12, вариант 2): шаблон в памяти остаётся один, но при выделении комнаты
+     с отделкой карточка слева сразу показывается в отделке этой комнаты (и группа получает её
+     «Серия · Цвет»), через ту же EPPostFinishAdapt.adaptPostToRoom без мутации state.templates. */
   const selRoom=state.selected&&state.selected.kind==="room"?state.rooms.find(r=>r.id===state.selected.id):null;
-  /* К8а, п.3: видны посты, подходящие цвету ХОТЯ БЫ ОДНОГО варианта отделки; вариант без цвета → всё.
-     Цвета всех вариантов (EPRoomVariants.list, вариант несёт те же поля отделки) разрешаем тем же
-     EPRoom.roomFrameFacing и списком каталога, что весь E14. Хотя бы один вариант без цвета (every не
-     прошёл) → roomColors=null = «не сужаем». Одновариантная комната → [цвет] или null, прежнее поведение. */
-  const variantColors=selRoom?EPRoomVariants.list(selRoom).map(v=>EPRoom.roomFrameFacing(v,"frameColor",frameFacingList("frameColor"))):null;
+  const selVariants=selRoom?EPRoomVariants.list(selRoom):null;
+  const variantColors=selVariants?selVariants.map(v=>EPRoom.roomFrameFacing(v,"frameColor",frameFacingList("frameColor"))):null;
   const roomColors=variantColors&&variantColors.every(Boolean)?variantColors:null;
-  const templates=state.templates.filter(t=>EPPosts.templateFitsRoomColors(t,roomColors,{frameProduct,facingColorKey:EPCatalog.facingColorKey}));
-  /* Отфильтровали в ноль (у комнаты цвет(а) задан(ы), а постов такого цвета в памяти нет) — «Сохранённых
-     постов пока нет» было бы ложью: посты есть, просто другого цвета. Говорим честно и называем цвет(а). */
-  if(!templates.length){list.innerHTML=`<div class="library-empty">${esc(`Готовых постов под цвет накладки комнаты («${roomColors.join("», «")}») в памяти нет — соберите пост для этой комнаты или выберите комнату другого цвета.`)}</div>`;return}
+  const canPreviewAdapt=!!(selRoom
+    &&typeof EPPostLibrary!=="undefined"&&EPPostLibrary&&typeof EPPostLibrary.previewForRoom==="function"
+    &&typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt&&typeof finishAdaptDeps==="function");
+  const adaptRoom=canPreviewAdapt&&typeof EPPostLibrary.previewTargetRoom==="function"
+    ?EPPostLibrary.previewTargetRoom(
+      selRoom,
+      typeof EPRoomVariantsUi!=="undefined"&&EPRoomVariantsUi&&typeof EPRoomVariantsUi.activeIndex==="function"?EPRoomVariantsUi.activeIndex(selRoom):0,
+      selVariants
+    ):selRoom;
+  const adaptDeps=canPreviewAdapt?finishAdaptDeps():null;
+  const previewById=new Map();
+  const viewTemplates=state.templates.map(t=>{
+    if(!canPreviewAdapt)return t;
+    const p=EPPostLibrary.previewForRoom(t,adaptRoom,{adaptPostToRoom:(tpl,rm)=>EPPostFinishAdapt.adaptPostToRoom(tpl,rm,adaptDeps)});
+    previewById.set(t.id,p);
+    return p.template;
+  });
+  const preferRoom=roomColors?(t=>EPPosts.templateFitsRoomColors(t,roomColors,{frameProduct,facingColorKey:EPCatalog.facingColorKey})):null;
+  const templates=preferRoom?[...viewTemplates.filter(preferRoom),...viewTemplates.filter(t=>!preferRoom(t))]:viewTemplates;
   /* Миниатюра — то же собранное изделие, что в конструкторе (единая EPPostImage): рамка,
      разделение на посты/импосты и модули. Раньше здесь была россыпь иконок механизмов —
      по замечанию владельца «нет получившегося полного изображения рамки и модулей». */
@@ -535,14 +544,18 @@ function renderTemplates(){
     const cap=frameSlotCount(frameProduct(t.frameId));
     const used=mechanismModulesTotal(t.mechanismIds);
     const badge=cap?`Занято ${used} из ${cap}`:(used?moduleWord(used):"пустой пост");
-    return `<div class="library-card">
+    const pv=previewById.get(t.id);
+    const warnText=pv&&pv.warning?(pv.warning.reasons&&pv.warning.reasons[0]||pv.warning.summary||"Нет аналога для этой комнаты"):"";
+    const warnHtml=warnText?`<div class="library-card-warn" title="${esc(warnText)}">⚠ ${esc(warnText)}</div>`:"";
+    return `<div class="library-card${warnHtml?" has-room-warn":""}">
     <div class="library-title"><strong>${esc(t.name)}</strong><span>${esc(badge)}</span></div>
     <div class="library-thumb">${assembledPostHtml(t,{size:"sm"})}</div>
+    ${warnHtml}
     <div class="library-actions"><button class="place" data-place-template="${t.id}" title="Клик на плане — 1 пост · Shift+клик — серия · Esc — выход">Разместить</button><button data-edit-template="${t.id}" title="Редактировать шаблон">✎</button><button data-delete-template="${t.id}" title="Удалить шаблон">×</button></div>
   </div>`;
   };
   if(typeof EPPostLibrary!=="undefined"&&EPPostLibrary){
-    const groups=EPPostLibrary.groupTemplates(templates,{frameProduct,productSeries:EPCatalog.productSeries,productFacingValues:EPCatalog.productFacingValues});
+    const groups=EPPostLibrary.groupTemplates(viewTemplates,{frameProduct,productSeries:EPCatalog.productSeries,productFacingValues:EPCatalog.productFacingValues,prefer:preferRoom});
     const collapsed=EPPostLibrary.readCollapsed(typeof EPPrefs!=="undefined"?EPPrefs:null);
     list.innerHTML=EPPostLibrary.renderGroupsHtml(groups,{collapsed,renderCard:cardHtml,esc});
     document.querySelectorAll("[data-lib-toggle]").forEach(b=>b.onclick=()=>{
@@ -580,7 +593,18 @@ function compactIcon(entity,kind){
   if(kind==="device") el.textContent=product(entity.productId)?.icon||"?";
   /* метка поста = его сквозной номер (раньше рисовали «P» + число мест) — чтобы номер
      на плане совпадал с раскладкой постов, листом монтажника и КП */
-  if(kind==="post")el.textContent=entity.number!=null?String(entity.number):"?";
+  if(kind==="post"){
+    el.textContent=entity.number!=null?String(entity.number):"?";
+    if(entity.finishWarning){
+      el.classList.add("finish-warn");
+      const badge=document.createElement("span");
+      badge.className="post-warn-badge";
+      badge.setAttribute("aria-label","Требует внимания");
+      badge.title=entity.finishWarning.summary||"Требует внимания";
+      badge.textContent="!";
+      el.appendChild(badge);
+    }
+  }
   /* выделение/удаление/перенос — единый указательный обработчик (makeDraggable):
      клик и перенос разводятся порогом, сцена на нажатии не перерисовывается */
   el.onmouseenter=e=>showHover(kind,entity,e);el.onmousemove=positionHover;el.onmouseleave=hideHover;
@@ -1233,10 +1257,12 @@ function showHover(kind,obj,e){
        строки нет, подсказка как раньше. */
     const sensorSummary=comp.sensors&&(comp.sensors.items.length||comp.sensors.gaps.length)?EPThermoSensor.rowSummary(comp.sensors,{money}):null;
     const sensorRow=sensorSummary?`<dt>Термодатчик</dt><dd>${esc(sensorSummary.text)}</dd>`:"";
+    const warnReasons=obj.finishWarning?(Array.isArray(obj.finishWarning.reasons)&&obj.finishWarning.reasons.length?obj.finishWarning.reasons:[obj.finishWarning.summary||"Не удалось подобрать отделку комнаты"]):[];
+    const warnHtml=obj.finishWarning?`<div class="finish-warn-box finish-warn-hover"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`:"";
     /* Миниатюра собранного поста (та же EPPostImage, что в конструкторе) вместо простыни
        названий — сразу видно рамку, посты и импосты. */
     hover.innerHTML=`<h4>${esc(postNumberLabel(obj))}</h4><div class="hover-thumb">${assembledPostHtml(obj,{size:"sm"})}</div>
-    <dl><dt>Накладка</dt><dd>${esc(frameInfo.displayName)}</dd><dt>Коробки</dt><dd>${boxCell}</dd>${backRow}${sensorRow}<dt>Стоимость поста</dt><dd>${moneyShown(postTotalCost(obj))}</dd></dl>`;
+    <dl><dt>Накладка</dt><dd>${esc(frameInfo.displayName)}</dd><dt>Коробки</dt><dd>${boxCell}</dd>${backRow}${sensorRow}<dt>Стоимость поста</dt><dd>${moneyShown(postTotalCost(obj))}</dd></dl>${warnHtml}`;
   }
   hover.classList.add("show");positionHover(e);
 }
@@ -1293,9 +1319,12 @@ function moveSelectedBy(dx,dy){
   const sel=state.selected;if(!sel)return false;
   if(sel.kind==="device"||sel.kind==="post"){
     const obj=state[sel.kind==="device"?"devices":"posts"].find(x=>x.id===sel.id);if(!obj)return false;
+    const beforeRoom=obj.roomId??null;
     obj.x+=dx;obj.y+=dy;
     const node=findEntityNode(sel.kind,sel.id);if(node){node.style.left=obj.x+"px";node.style.top=obj.y+"px"}
-    updateObjectRoom(obj);renderRooms();renderProperties();renderSummary();scheduleSave();
+    updateObjectRoom(obj);
+    if(sel.kind==="post"&&(obj.roomId??null)!==beforeRoom&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange([obj]);
+    renderRooms();renderProperties();renderSummary();scheduleSave();
     return true;
   }
   if(sel.kind==="room"){
@@ -1316,11 +1345,15 @@ function moveSelectedBy(dx,dy){
     const ids=new Set(sel.ids.map(String));
     const moved=state.posts.filter(p=>ids.has(String(p.id)));
     if(!moved.length)return false;
+    const beforeRooms=new Map(moved.map(p=>[p.id,p.roomId??null]));
     moved.forEach(p=>{
       p.x+=dx;p.y+=dy;
       const node=findEntityNode("post",p.id);if(node){node.style.left=p.x+"px";node.style.top=p.y+"px"}
     });
-    refreshAfterRoomAssignments(renderRooms, scheduleSave);
+    refreshAfterRoomAssignments(renderRooms);
+    const changed=moved.filter(p=>(p.roomId??null)!==beforeRooms.get(p.id));
+    if(changed.length&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange(changed);
+    scheduleSave();
     return true;
   }
   return false;
@@ -1545,7 +1578,11 @@ function renderProperties(){
     const pinned=hasCompare&&postCompare.isPinned(p.id);
     const relatedIds=hasCompare?postCompare.getRelated(p):[];
     const compareRow=hasCompare?`<div class="property-compare-actions"><button class="btn ghost small" id="pinPostBtn" type="button" title="Закрепить или снять карточку для сравнения (или Shift+клик по посту)">${pinned?"Открепить":"Закрепить"}</button>${relatedIds.length>1?`<button class="btn ghost small" id="compareRelatedBtn" type="button" title="Закрепить карточки всех постов этой проходной группы">Сравнить связанные (${relatedIds.length})</button>`:""}</div>`:"";
-    props.innerHTML=`<label>Пост<input value="${esc(postNumberLabel(p))}" disabled></label>
+    const warnReasons=p.finishWarning?(Array.isArray(p.finishWarning.reasons)&&p.finishWarning.reasons.length?p.finishWarning.reasons:[p.finishWarning.summary||"Не удалось подобрать отделку комнаты"]):[];
+    const finishWarnHtml=p.finishWarning
+      ?`<div class="finish-warn-box" role="alert"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul><button type="button" class="btn small finish-warn-fix" id="fixFinishWarnBtn">Исправить в конструкторе</button></div>`
+      :"";
+    props.innerHTML=`${finishWarnHtml}<label>Пост<input value="${esc(postNumberLabel(p))}" disabled></label>
     <label>Комната<input value="${esc(room?.name||"Не назначена")}" disabled></label>
     <label>Механизмов / коробок<input value="${p.mechanismIds.length} / ${comp.boxCount}" disabled></label>
     <label>Тип стены<select id="postWallSelect">
@@ -1559,6 +1596,7 @@ function renderProperties(){
     ${postGroupsPropHtml(p)}
     <label>Стоимость<input value="${moneyShown(postTotalCost(p,light))}" disabled></label>
     <div class="property-actions"><button class="btn primary" id="editSelected">Редактировать</button><button class="btn ghost" id="removeSelected">Удалить</button></div>${compareRow}`;
+    if($("fixFinishWarnBtn"))$("fixFinishWarnBtn").onclick=()=>openPostBuilder({placedId:id});
     $("editSelected").onclick=()=>openPostBuilder({placedId:id});$("removeSelected").onclick=()=>removeEntity(kind,id);
     if($("pinPostBtn"))$("pinPostBtn").onclick=()=>postCompare.togglePin(p.id);
     if($("compareRelatedBtn"))$("compareRelatedBtn").onclick=()=>postCompare.pinRelated(p);
@@ -1701,6 +1739,12 @@ function renderProperties(){
     const facingEmptyNote=EPRoomVariantsUi.variantHasNoFrames(roomFrames,facingEntity,facingValidate)
       ?`<small class="prop-hint room-facing-none">${esc(frameFacingEmptyText(frameFacingSelectionLabels(roomCatalogFilter(facingEntity),facingHiddenProps).join(", ")))}</small>`
       :"";
+    const roomPostsCount=(state.posts||[]).filter(p=>p.roomId===r.id).length;
+    const roomHasFinishFlag=typeof EPPostFinishAdapt!=="undefined"&&EPPostFinishAdapt&&typeof finishAdaptDeps==="function"
+      ?EPPostFinishAdapt.roomHasFinish(r,finishAdaptDeps()):false;
+    const recalcRoomPostsBtnHtml=(roomHasFinishFlag&&roomPostsCount>0)
+      ?`<button type="button" class="btn ghost small room-recalc-posts-btn" id="recalcRoomPostsBtn">Пересчитать посты комнаты (${roomPostsCount})</button>`
+      :"";
     const facingBlockHtml=`<div class="room-facing-block">
       ${EPRoomVariantsUi.tabsHtml(roomVariants,roomVariantIdx)}
       <div class="room-facing-head"><span class="room-facing-title">${EPRoomVariantsUi.facingTitle(r)}</span>
@@ -1711,6 +1755,7 @@ function renderProperties(){
       </div>
       ${facingBody}
       ${facingEmptyNote}
+      ${recalcRoomPostsBtnHtml}
       ${EPRoomVariantsUi.removeBtnHtml(roomVariants)}
     </div>`;
     props.innerHTML=`<label>Название комнаты<input id="roomName" value="${esc(r.name)}" autocomplete="off"></label>
@@ -1764,6 +1809,8 @@ function renderProperties(){
     bindFacingView("roomFacingViewPictures","pictures");
     const framePickBtn=$("roomFramePickerBtn");
     if(framePickBtn)framePickBtn.onclick=()=>openFramePicker(r);
+    const recalcRoomBtn=$("recalcRoomPostsBtn");
+    if(recalcRoomBtn)recalcRoomBtn.onclick=()=>recalculateRoomPostsFinish(r.id);
     /* Селекторы коллекции и отделки существуют ТОЛЬКО в виде «Списком» — в виде «С картинками» их в
        разметке нет, обработчики на несуществующие узлы вешать нельзя (в браузере $() вернёт null). */
     if(facingView==="list"){
@@ -1791,6 +1838,7 @@ function renderProperties(){
             if(!filled.mechColor){const only=EPMechColor.autoValue(roomMechs,filled,mechColorDeps);if(only)filled.mechColor=only;}
             EPRoomVariantsUi.writeSelection(r,roomVariantIdx,filled);
             renderProperties();persistProject();
+            if(typeof notifyRoomFinishChanged==="function")notifyRoomFinishChanged(r);
           };
         });
     }
@@ -2544,6 +2592,7 @@ function applyFramePicker(){
   }
   closeFramePicker();
   renderProperties();
+  if(room&&typeof notifyRoomFinishChanged==="function")notifyRoomFinishChanged(room);
 }
 function closeFramePicker(){
   $("framePickerModal").classList.remove("open");
@@ -2607,6 +2656,13 @@ function addPending(x,y,opts){
   const swap=frameForRoomPlacement(t,getRoomForPoint(x,y));
   if(swap.blocked){toast(swap.message);return}
   if(swap.frameId!=null)created.frameId=swap.frameId;
+  if(Array.isArray(swap.mechanismIds))created.mechanismIds=swap.mechanismIds.slice();
+  if(swap.hasFlatHalves){
+    if(Array.isArray(swap.flatHalves))created.flatHalves=swap.flatHalves.slice();
+    else delete created.flatHalves;
+  }
+  if(swap.finishWarning)created.finishWarning=swap.finishWarning;
+  else delete created.finishWarning;
   state.posts.push(created);
   /* В19: постановка пришлась на иконку СТОЯЩЕГО поста — запоминаем её, чтобы двойной клик
      (второй клик + dblclick по этому новому посту) откатил её и открыл старый. */
@@ -2623,9 +2679,135 @@ function addPending(x,y,opts){
     canvas.classList.add("placing");
     updateStatus("Серия: Shift+клик — следующий пост · обычный клик — последний · Esc — выход");
   }
+  if(created.finishWarning){
+    if(typeof warnFinishMismatch==="function")warnFinishMismatch([created]);
+    else toast(created.finishWarning.summary||"Требует внимания");
+  }
   if(room)toast(`Объект добавлен в комнату «${room.name}»`);
   else if(outside)toast("Объект размещён вне комнаты");
   if(created.roomId!=null&&typeof warnWallMismatch==="function")warnWallMismatch([created]);   /* К4в: пост в комнату с чужой стеной → предупреждение (только пост; typeof-гейт — для поведенческого стенда) */
+}
+/* ---- Блок 4.3: адаптация отделки при переносе, пересчёте комнаты и уведомление «Требует внимания» ---- */
+function finishAdaptDeps(){
+  return {
+    product,frameProduct,byKind,roomCatalogFilter,preferOwnFrame,spanForFrame,
+    productSeries:EPCatalog.productSeries,
+    frameSlotCount:EPCatalog.frameSlotCount,
+    mechanismSpan:EPCatalog.mechanismSpan
+  };
+}
+function applyFinishAdaptResult(post,res){
+  let touched=false,adapted=false,warned=false;
+  if(!post||!res)return {adapted,warned,touched};
+  if(res.ok){
+    if(res.changed){
+      if(res.frameId!=null&&Number(post.frameId)!==Number(res.frameId)){post.frameId=res.frameId;touched=true;adapted=true}
+      if(Array.isArray(res.mechanismIds)){
+        const prev=Array.isArray(post.mechanismIds)?post.mechanismIds:[];
+        if(res.mechanismIds.length!==prev.length||res.mechanismIds.some((id,i)=>Number(id)!==Number(prev[i]))){
+          post.mechanismIds=res.mechanismIds.slice();touched=true;adapted=true;
+        }
+      }
+      if(Object.prototype.hasOwnProperty.call(res,"flatHalves")){
+        if(Array.isArray(res.flatHalves)){post.flatHalves=res.flatHalves.slice();touched=true}
+        else if(post.flatHalves){delete post.flatHalves;touched=true}
+      }
+    }
+    if(post.finishWarning){delete post.finishWarning;touched=true}
+  }else if(res.warning){
+    post.finishWarning=res.warning;
+    touched=true;warned=true;
+  }
+  return {adapted,warned,touched};
+}
+function warnFinishMismatch(postsList){
+  const list=(Array.isArray(postsList)?postsList:[]).filter(p=>p&&p.finishWarning);
+  if(!list.length||typeof notices==="undefined"||!notices)return;
+  const ids=list.map(p=>String(p.id));
+  const firstId=list[0].id;
+  const pruneWhen=()=>!ids.some(id=>{
+    const live=state.posts.find(p=>String(p.id)===id);
+    return !!(live&&live.finishWarning);
+  });
+  const text=list.length===1
+    ?`Пост № ${list[0].number!=null?list[0].number:"?"} — ${list[0].finishWarning.summary||"требует внимания"}`
+    :`Требует внимания (${list.length} постов: № ${list.map(p=>p.number!=null?p.number:"?").join(", ")}). ${list[0].finishWarning.summary||""}`;
+  const action=list.length===1
+    ?{label:"Открыть пост",onClick:()=>{selectEntity("post",firstId);openPostBuilder({placedId:firstId})}}
+    :{label:"Показать",onClick:()=>selectEntity("post",firstId)};
+  notices.show("finishWarning",text.trim(),pruneWhen,action);
+}
+function adaptPostsForRoomChange(postsList){
+  if(typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return;
+  const list=Array.isArray(postsList)?postsList:[];
+  if(!list.length)return;
+  const deps=finishAdaptDeps();
+  const warned=[];
+  let adaptedCount=0,touched=false;
+  list.forEach(p=>{
+    if(!p)return;
+    const room=p.roomId!=null?state.rooms.find(r=>r.id===p.roomId):null;
+    const res=EPPostFinishAdapt.adaptPostToRoom(p,room,deps);
+    const applied=applyFinishAdaptResult(p,res);
+    if(applied.touched)touched=true;
+    if(applied.adapted)adaptedCount++;
+    if(applied.warned)warned.push(p);
+  });
+  if(touched){
+    renderPosts();renderGroupLinks();renderProperties();renderSummary();
+    if(typeof postCompare!=="undefined"&&postCompare)postCompare.render();
+  }
+  if(warned.length)warnFinishMismatch(warned);
+  else if(adaptedCount>0)toast(adaptedCount===1?"Отделка поста адаптирована под комнату":`Отделка постов адаптирована под комнату: ${adaptedCount}`);
+}
+function roomPostsNeedingFinishAdapt(room){
+  if(!room||typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return [];
+  const deps=finishAdaptDeps();
+  if(!EPPostFinishAdapt.roomHasFinish(room,deps))return [];
+  const variants=EPRoomVariants.list(room);
+  return state.posts.filter(p=>p.roomId===room.id&&!variants.some(v=>EPPostFinishAdapt.postFitsVariant(p,v,deps)));
+}
+function notifyRoomFinishChanged(room){
+  if(!room||typeof notices==="undefined"||!notices||typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return;
+  const mismatched=roomPostsNeedingFinishAdapt(room);
+  if(!mismatched.length){notices.dismiss("roomFinishChanged");return}
+  const roomId=room.id;
+  const pruneWhen=()=>{
+    const liveRoom=state.rooms.find(x=>x.id===roomId);
+    return !liveRoom||roomPostsNeedingFinishAdapt(liveRoom).length===0;
+  };
+  notices.show(
+    "roomFinishChanged",
+    `Отделка комнаты «${room.name||"Комната"}» изменена. Постов, не подходящих новой отделке: ${mismatched.length}.`,
+    pruneWhen,
+    {label:"Пересчитать",onClick:()=>recalculateRoomPostsFinish(roomId)}
+  );
+}
+function recalculateRoomPostsFinish(roomId){
+  if(typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return;
+  const room=state.rooms.find(r=>r.id===roomId);
+  if(!room)return;
+  const roomPosts=state.posts.filter(p=>p.roomId===room.id);
+  if(!roomPosts.length){toast("В этой комнате нет постов для пересчёта");return}
+  const deps=finishAdaptDeps();
+  const warned=[];
+  let adaptedCount=0;
+  roomPosts.forEach(p=>{
+    const res=EPPostFinishAdapt.adaptPostToRoom(p,room,deps);
+    const applied=applyFinishAdaptResult(p,res);
+    if(applied.adapted)adaptedCount++;
+    if(applied.warned)warned.push(p);
+  });
+  if(typeof notices!=="undefined"&&notices)notices.dismiss("roomFinishChanged");
+  renderAll();renderProperties();renderSummary();
+  if(typeof postCompare!=="undefined"&&postCompare)postCompare.render();
+  if(typeof persistProject==="function")persistProject();
+  else if(typeof scheduleSave==="function")scheduleSave();
+  if(adaptedCount>0&&warned.length>0)toast(`Обновлено постов: ${adaptedCount} · Требует внимания: ${warned.length}`);
+  else if(adaptedCount>0)toast(`Обновлено постов: ${adaptedCount}`);
+  else if(warned.length>0)toast(`Требует внимания: ${warned.length}`);
+  else toast("Все посты комнаты уже соответствуют выбранной отделке");
+  if(warned.length)warnFinishMismatch(warned);
 }
 /* Шаг сетки теперь настройка проекта (state.gridStep), а не константа: владелец
    просил уметь менять его. Фолбэк на дефолт — для устойчивости, если поле пустое. */
@@ -4663,7 +4845,7 @@ const {warnWallMismatch}=EPRoomWalls.attach({state,notices,EPPosts,renderAll,ren
    на момент этого вызова ещё не инициализирован; makeDraggable зовёт его лишь при переносе (finishDrag),
    когда const уже готов, поэтому стрелка вычисляет ссылку в момент вызова, а не сборки ctx (TDZ нет). */
 const {makeDraggable,placePendingAtEvent,onSpaceKeydown,canvasPointer}=EPCanvasInput.attach({
-  $,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
+  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms:()=>renderRooms(),renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,
@@ -4686,7 +4868,7 @@ const {frameForRoomPlacement}=EPPostVariant.attach({
    моменту уже объявлены. Возвращённые copyPosts/pastePosts/copyBufferFilled зовёт document.onkeydown выше:
    он — отложенный обработчик, на момент его присваивания эти const ещё в TDZ, но вызывается он уже после. */
 const {copyPosts,pastePosts,copyBufferFilled}=EPPostCopyUi.attach({
-  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnWallMismatch
+  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
 });
 
 /* Слой комнат (таблички, контуры, правка вершин) вынесен в js/rooms.js (И1, кусок 2). Поднимаем его

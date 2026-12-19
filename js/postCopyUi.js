@@ -27,7 +27,7 @@
    возвращает то, что app.js продолжает звать из document.onkeydown. Вызывается один раз из app.js. */
 function attach(ctx){
 const {
-  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnWallMismatch
+  buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
 }=ctx;
 
 /* ---- Копирование и вставка постов (Б9). Владелец: «вставить те же посты в соседний номер — отели».
@@ -101,6 +101,13 @@ function pastePosts(){
     const swap=frameForRoomPlacement(copy,room);
     if(swap.blocked){blocked.push({number:buf.items[i].post.number,message:swap.message});return}
     if(swap.frameId!=null)copy.frameId=swap.frameId;
+    if(Array.isArray(swap.mechanismIds))copy.mechanismIds=swap.mechanismIds.slice();
+    if(swap.hasFlatHalves){
+      if(Array.isArray(swap.flatHalves))copy.flatHalves=swap.flatHalves.slice();
+      else delete copy.flatHalves;
+    }
+    if(swap.finishWarning)copy.finishWarning=swap.finishWarning;
+    else delete copy.finishWarning;
     state.posts.push(copy);
     placed.push(copy);
     placedRooms.push(room);
@@ -132,6 +139,13 @@ function pastePosts(){
      на плане не осталось (Ctrl+Z убрал вставку одним шагом). app.js зовёт notices.prune() после undoPlan. */
   const placedIds=placed.map(p=>String(p.id));
   const pruneWhen=()=>!placedIds.some(id=>state.posts.some(p=>String(p.id)===id));
+  /* Блок 4.3: если часть вставленных постов не удалось адаптировать под отделку комнаты —
+     показываем предупреждение «Требует внимания» (единый хелпер app.js или fallback в notices). */
+  const warned=placed.filter(p=>p.finishWarning);
+  if(warned.length){
+    if(typeof warnFinishMismatch==="function")warnFinishMismatch(warned);
+    else if(notices)notices.show("finishWarning",warned.map(p=>`Пост № ${p.number}: ${p.finishWarning.summary}`).join(" "),pruneWhen);
+  }
   /* Сообщение Б (имя группы снято) — отдельным сообщением вида "groupName", если у копий убрано имя. */
   if(stripResult.cleared.length)notices.show("groupName",EPNotices.buildGroupNameText(stripResult.cleared),pruneWhen);
   /* Сообщение А: есть невставленные — ТОЛЬКО сообщение с крестиком (отдельного гаснущего «Вставлено
