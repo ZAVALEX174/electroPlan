@@ -46,7 +46,7 @@ function makeSession() {
   const ctx = {
     $: dom.$, esc: String, state,
     EP_DATA: { settings: freshDefaults() },
-    EPEstimate, EPPosts, EPOfferOptions,
+    EPEstimate, EPPosts, EPOfferOptions, EPRoomCarry: require("../js/roomCarry.js"),
     EPConfig: { gridSteps: [10], gridDefault: 10, viewMinScale: 0.1, viewMaxScale: 10 },
     EPViewport: { clampScale: s => s }, EPPlanRotate: require("../js/planRotate.js"),
     ProjectStore: { load: () => store.value },
@@ -100,4 +100,42 @@ test("битое поле памяти в проекте не роняет от�
   await s.restore();
   assert.ok(Array.isArray(s.state.roomFieldMemory) && s.state.roomFieldMemory.length === 0,
     "нечисловое/битое поле → фолбэк [] (Array.isArray-проверка)");
+});
+
+test("Битые записи не вытесняют сохранённые поля и не мешают пересборке комнаты", async () => {
+  const s = makeSession();
+  const valid = { ...MEMORY[0], floorId: "floor-2" };
+  const { polygon, fields } = valid;
+  const broken = [null, 1, {}, { fields }, { polygon }, { polygon, fields: null },
+    { polygon, fields: [] }, { polygon, fields: {} }, { polygon, fields: "Кухня" },
+    { polygon: polygon.slice(0, 2), fields }, { polygon: [null, ...polygon], fields },
+    { polygon: [{ x: Infinity, y: 1 }, ...polygon], fields }, { polygon: [{ x: 2 }, ...polygon], fields }];
+  s.store.value = { roomFieldMemory: [...broken, valid, null] };
+  await s.restore();
+  assert.deepEqual(JSON.parse(JSON.stringify(s.snapshot().roomFieldMemory)), [valid]);
+  const result = s.ctx.EPRoomCarry.reconcile([], [{id:"restored", polygon}], s.state.roomFieldMemory, require("../js/geometry.js"));
+  assert.equal(result.transfers.length, 1);
+  assert.equal(result.transfers[0].name, "Кухня");
+});
+
+test("Повреждённые списки отделки и стен не мешают восстановить имя", async () => {
+  const s = makeSession();
+  s.store.value = { roomFieldMemory: [{ polygon: MEMORY[0].polygon, fields: { name:"Зал", moreVariants:42, wallKinds:{} } }] };
+  await s.restore();
+  const [entry] = s.state.roomFieldMemory;
+  assert.equal(entry.fields.name, "Зал");
+  assert.ok(entry.fields.moreVariants == null && entry.fields.wallKinds == null);
+});
+
+test("Числовая площадь в roomFieldMemory нормализуется в строку и не роняет roomDisplayArea", async () => {
+  const s = makeSession();
+  s.store.value = { roomFieldMemory: [{ polygon: MEMORY[0].polygon, fields: { name: "Гостиная", area: 24 } }] };
+  await s.restore();
+  const [entry] = s.state.roomFieldMemory;
+  assert.equal(entry.fields.area, "24");
+  const result = s.ctx.EPRoomCarry.reconcile([], [{ id: "r1", polygon: MEMORY[0].polygon }], s.state.roomFieldMemory, require("../js/geometry.js"));
+  assert.equal(result.transfers[0].area, "24");
+  const displayFn = vm.runInNewContext(stand.functionSource("roomDisplayArea") + ";roomDisplayArea;", { roomAutoAreaText: () => "" });
+  assert.equal(displayFn({ area: result.transfers[0].area }), "24");
+  assert.equal(displayFn({ area: 24 }), "24");
 });

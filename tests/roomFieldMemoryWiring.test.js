@@ -23,7 +23,7 @@ test("app.js: память заведена в state и попадает в сн
 });
 
 test("app.js: restoreProject восстанавливает память, старый проект без поля открывается пустым", () => {
-  assert.match(APP, /state\.roomFieldMemory=Array\.isArray\(p\.roomFieldMemory\)\?p\.roomFieldMemory:\[\]/,
+  assert.match(stand.functionSource("restoreProject"), /EPRoomCarry\.cleanMemory\(p\.roomFieldMemory\)\s*:\s*\[\]/,
     "restoreProject читает память из проекта, фолбэк [] для старых проектов");
 });
 

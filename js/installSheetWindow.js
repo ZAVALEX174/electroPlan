@@ -36,6 +36,7 @@ function create(deps) {
   /* Куда и что печатать решает открывший окно (шапка → проект, окно поста → один пост). Печать
      запускает «Открыть лист», а не сам клик по кнопке «Лист монтажника» (владелец 28.10). */
   let target = "project";
+  let opener = null;
   let printFn = null;
   let currentFloors = [];
 
@@ -161,9 +162,14 @@ function create(deps) {
   }
 
   function isOpen() { return $("installSheetWindowModal").classList.contains("open"); }
-  function close() { $("installSheetWindowModal").classList.remove("open"); }
+  function close() {
+    $("installSheetWindowModal").classList.remove("open");
+    if (opener && opener.isConnected && opener.focus) opener.focus();
+    opener = null;
+  }
 
   function open(cfg) {
+    if (!isOpen()) opener = document.activeElement;
     target = cfg && cfg.target === "post" ? "post" : "project";
     printFn = (cfg && cfg.print) || null;
     /* Подсказка про недоступные план и свод — только в режиме одного поста. */
@@ -179,7 +185,11 @@ function create(deps) {
     renderFloors(cfg && cfg.floors);
     renderCustom(); sync();
     $("installSheetWindowModal").classList.add("open");
-    setTimeout(() => $("installSheetWindowOpen").focus(), 0);
+    setTimeout(() => {
+      if (!isOpen()) return;
+      const button = $("installSheetWindowOpen");
+      (button.disabled ? $("installSheetWindowClose") : button).focus();
+    }, 0);
   }
 
   /* Провязка — в одном модуле с самой модалкой (app.js остаётся оркестратором, конкретную модалку

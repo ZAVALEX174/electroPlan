@@ -227,6 +227,27 @@ function keyCmp(a, b) {
    срез с начала): свежезабытые нужнее — их вот-вот перерисуют, а совсем старые уже вряд ли вернутся. */
 const MEMORY_LIMIT = 64;
 
+/* Запись из старого файла может быть неполной. Сохраняем порядок, floorId
+   и неизвестные поля исправных записей, исходный снимок не меняем. */
+function cleanMemory(memory) {
+  if (!Array.isArray(memory)) return [];
+  const clean = [];
+  for (const entry of memory) {
+    if (!hasPolygon(entry) || !entry.polygon.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) continue;
+    const raw = entry.fields;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const fields = { ...raw };
+    for (const key of ["name", "area", "lightingScheme", "standard", "collection", "frameMaterial", "frameShape", "frameColor"]) {
+      if (key === "area" && typeof fields[key] === "number" && Number.isFinite(fields[key])) fields[key] = String(fields[key]);
+      else if (fields[key] != null && typeof fields[key] !== "string") delete fields[key];
+    }
+    if (fields.wallKinds != null && !Array.isArray(fields.wallKinds)) delete fields.wallKinds;
+    if (fields.moreVariants != null && !Array.isArray(fields.moreVariants)) delete fields.moreVariants;
+    if (hasAnyField(fields)) clean.push({ ...entry, fields });
+  }
+  return clean;
+}
+
 /* reconcile(oldRooms, newRooms, memory[, geom]) → { transfers, memory }
    Расширяет carry ПАМЯТЬЮ исчезнувших комнат (В15). Мотив: удалили стену — контур комнаты разомкнулся,
    грани у неё больше нет, комната исчезает вместе с введёнными человеком полями; перерисовали стену —
@@ -255,7 +276,7 @@ const MEMORY_LIMIT = 64;
    проект (переживает автосейв и перезагрузку) оркестратор. */
 function reconcile(oldRooms, newRooms, memory, geom) {
   geom = geom || defaultGeom();
-  memory = Array.isArray(memory) ? memory : [];
+  memory = cleanMemory(memory);
   if (!geom) return { transfers: [], memory };
   const pin = geom.pointInPolygon, mpoint = geom.roomMatchPoint, apx = geom.polygonAreaPx;
 
@@ -423,7 +444,7 @@ function coveredByManual(manualRooms, builtRooms, geom) {
 
 /* Двойной экспорт: браузеру — namespace (сборщика нет, PLAN 2.2),
    Node — module.exports для автотестов (PLAN 7.1). */
-const api = { carry, reconcile, isAutoName, coveredByManual };
+const api = { carry, reconcile, cleanMemory, isAutoName, coveredByManual };
 if (typeof window !== "undefined") window.EPRoomCarry = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -44,12 +44,12 @@ function keyEvent(key) {
     _pd: 0, preventDefault() { this._pd++; }, stopPropagation() {} };
 }
 
-function buildKeydown(state, openModal) {
+function buildKeydown(state, openModal, nodes = {}) {
   const moves = [];
   const hist = { undo: 0, redo: 0 };
   /* $ отдаёт узел по id; classList.contains("open") истинно только для openModal (по умолчанию — ничего
      не открыто). Так проверяется и стрелочная ветка, и список модалок, при которых Ctrl+Z молчит. */
-  const nodeFor = id => ({ classList: { contains: () => id === openModal }, value: "", contains: () => false });
+  const nodeFor = id => nodes[id] || ({ classList: { contains: () => id === openModal }, value: "", contains: () => false });
   const ctx = {
     document: {}, state, EPHistory,
     /* Б9: onkeydown на КАЖДОЕ нажатие спрашивает EPPostCopy.copyHotkey (перехват Ctrl+C/V). Для стрелок
@@ -61,16 +61,16 @@ function buildKeydown(state, openModal) {
     undoPlan() { hist.undo++; }, redoPlan() { hist.redo++; },   /* Б4: keydown решает хоткей через EPHistory и зовёт эти функции */
     moveSelectedBy: (x, y) => { moves.push([x, y]); return true; },
     uploadPopover: { hidden: true },
-    trapBuilderFocus() {}, closeFramePicker() {}, finishPdfPageSelection() {}, finishWallScope() {},
+    closeFramePicker() {}, finishPdfPageSelection() {}, finishWallScope() {},
     setUploadPopover() {}, requestClosePostBuilder() {}, setTool() {}, removeEntity() {},
     openPostBuilder() {}, removeLastRoomLinePoint() {}, cyclePlanVisibility() {}, onSpaceKeydown() {},
     /* стрелочный сдвиг вынесен из onkeydown в отдельную функцию moveSelectedByKey (Б4 п.6) — режем её
        рядом; _historyAmend она переключает (удержание = один шаг), здесь это лишь приёмник флага. */
     _historyAmend: false
   };
-  const code = stand.functionSource("moveSelectedByKey") + "\n" + onkeydownSource() + "\n;document.onkeydown;";
+  const code = stand.functionSource("trapBuilderFocus").split("document.onkeydown=")[0] + "\n" + stand.functionSource("moveSelectedByKey") + "\n" + onkeydownSource() + "\n;document.onkeydown;";
   vm.createContext(ctx);
-  return { onkeydown: vm.runInContext(code, ctx), moves, hist };
+  return { onkeydown: vm.runInContext(code, ctx), moves, hist, doc:ctx.document };
 }
 
 const ctrlZ = () => ({ key: "z", code: "KeyZ", shiftKey: false, ctrlKey: true, metaKey: false, altKey: false,
@@ -113,4 +113,29 @@ test("стрелка вверх при угле мира 270° двигает о
   // a=270°: c≈0, s=-1. nx=0, ny=-10 → wx=0*c+(-10)*(-1)=10, wy=-0*(-1)+(-10)*c=0
   near(moves[0][0], 10);
   near(moves[0][1], 0);
+});
+
+test("Tab и Shift+Tab остаются в листе монтажника над конструктором и в отдельном листе", () => {
+  const focused = [];
+  function modal(id) {
+    const control = n => ({ offsetParent:{}, focus:()=>focused.push(id+n) });
+    const items = [control(1), control(2), control(3)];
+    const panel = { querySelectorAll:()=>items, contains:el=>items.includes(el) };
+    return { items, querySelector:()=>panel, classList:{contains:()=>true} };
+  }
+  for (const builder of [true,false]) {
+    const sheet=modal("sheet");
+    const nodes={installSheetWindowModal:sheet};
+    if(builder) nodes.postModal=modal("post");
+    const {onkeydown,doc}=buildKeydown(baseState({}),null,nodes);
+    doc.activeElement=sheet.items[2];
+    onkeydown(keyEvent("Tab"));
+    doc.activeElement=sheet.items[0];
+    onkeydown({...keyEvent("Tab"),shiftKey:true});
+    doc.activeElement=sheet.items[1];
+    const mid=keyEvent("Tab");
+    onkeydown(mid);
+    assert.equal(mid._pd,0);
+    assert.deepEqual(focused.splice(0),["sheet1","sheet3"]);
+  }
 });

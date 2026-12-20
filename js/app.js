@@ -733,7 +733,7 @@ function roomAreaM2(room){
 const formatArea=m2=>m2.toFixed(1).replace(".",",")+" м²";
 function roomAutoAreaText(room){const m2=roomAreaM2(room);return m2?formatArea(m2):""}
 /* что показывать: ручное значение приоритетнее авторасчёта */
-function roomDisplayArea(room){return room.area?.trim()?room.area.trim():roomAutoAreaText(room)}
+function roomDisplayArea(room){const a=room.area==null?"":String(room.area).trim();return a?a:roomAutoAreaText(room)}
 /* ---- Курс евро: работа с сетью и кэшем вынесена в js/rates.js (EPRates),
    здесь остаётся только применение курса к настройкам и интерфейс ---- */
 function applyRateEntry(entry){
@@ -3553,7 +3553,8 @@ async function restoreProject(){
   state.worldAngle=EPPlanRotate.normalizeAngle(p.worldAngle)||0;
   state.rotateTarget=p.rotateTarget==="world"?"world":"image";
   /* память полей исчезнувших комнат (В15): старый проект её не несёт — открывается пустой */
-  state.roomFieldMemory=Array.isArray(p.roomFieldMemory)?p.roomFieldMemory:[];
+  state.roomFieldMemory=Array.isArray(p.roomFieldMemory)&&p.roomFieldMemory.length
+    ? EPRoomCarry.cleanMemory(p.roomFieldMemory) : [];
   /* режимы разметки с фолбэками: старый проект без этих полей открывается как
      ортогонально=вкл, привязка=вкл, шаг=умолчание (10 px). !==false даёт true для
      undefined; шаг валидируем по списку — чужое значение откатываем на дефолт. */
@@ -4734,8 +4735,8 @@ $("surchargeInput").oninput=applySurcharge;
    элементы под ним (у окна role="dialog" aria-modal="true", и уехавший за него фокус — это и
    потерянная клавиатура, и правки холста вслепую). Список фокусируемых собираем на каждый
    Tab: содержимое окна перерисовывается целиком при любой правке поста. */
-function trapBuilderFocus(e){
-  const modal=$("postModal").querySelector(".modal");
+function trapBuilderFocus(e,modalId){
+  const modal=$(modalId).querySelector(".modal");
   const items=[...modal.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
     .filter(el=>el.offsetParent!==null);
   if(!items.length)return;
@@ -4769,13 +4770,14 @@ document.onkeydown=e=>{
     hasSelection:EPSelection.count(state.selected)>0,
     hasBuffer:copyBufferFilled()});
   if(copyAction){e.preventDefault();copyAction==="copy"?copyPosts():pastePosts();return}
-  /* Ловушку Tab снимаем, пока поверх конструктора висит вопрос об охвате правки типа стены:
-     иначе Tab утаскивал бы фокус обратно в окно поста, а по кнопкам самого вопроса пройти
-     было бы нельзя. return остаётся в обоих случаях — горячим клавишам холста под модалкой
-     делать нечего. */
-  if(inBuilder&&e.key==="Tab"){
-    if(!$("wallScopeModal").classList.contains("open"))trapBuilderFocus(e);
-    return;
+  // Лист монтажника открывается и поверх конструктора, и самостоятельно.
+  if(e.key==="Tab"){
+    if($("wallScopeModal").classList.contains("open"))return;
+    if($("installSheetWindowModal").classList.contains("open")){
+      trapBuilderFocus(e,"installSheetWindowModal");
+      return;
+    }
+    if(inBuilder){trapBuilderFocus(e,"postModal");return}
   }
   if(e.key==="Escape"){
     /* АВТОПОВТОР ЗАЖАТОЙ КЛАВИШИ — НЕ ВТОРОЕ ДЕЙСТВИЕ. Удержанный Esc сыплет срабатываниями
