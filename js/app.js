@@ -597,12 +597,16 @@ function compactIcon(entity,kind){
      на плане совпадал с раскладкой постов, листом монтажника и КП */
   if(kind==="post"){
     el.textContent=entity.number!=null?String(entity.number):"?";
-    if(entity.finishWarning){
+    const bareDup=typeof bareDuplicateForPost==="function"?bareDuplicateForPost(entity):{hasDuplicate:false};
+    if(entity.finishWarning||bareDup.hasDuplicate){
       el.classList.add("finish-warn");
       const badge=document.createElement("span");
       badge.className="post-warn-badge";
       badge.setAttribute("aria-label","Требует внимания");
-      badge.title=entity.finishWarning.summary||"Требует внимания";
+      const tips=[];
+      if(entity.finishWarning)tips.push(entity.finishWarning.summary||"Требует внимания");
+      if(bareDup.hasDuplicate)tips.push(bareDup.summary+(bareDup.extraEur>0?` (+${money(bareDup.extraEur)})`:""));
+      badge.title=tips.join(" · ");
       badge.textContent="!";
       el.appendChild(badge);
     }
@@ -1259,8 +1263,10 @@ function showHover(kind,obj,e){
        строки нет, подсказка как раньше. */
     const sensorSummary=comp.sensors&&(comp.sensors.items.length||comp.sensors.gaps.length)?EPThermoSensor.rowSummary(comp.sensors,{money}):null;
     const sensorRow=sensorSummary?`<dt>Термодатчик</dt><dd>${esc(sensorSummary.text)}</dd>`:"";
+    const bareDup=typeof bareDuplicateForPost==="function"?bareDuplicateForPost(obj):{hasDuplicate:false};
     const warnReasons=obj.finishWarning?(Array.isArray(obj.finishWarning.reasons)&&obj.finishWarning.reasons.length?obj.finishWarning.reasons:[obj.finishWarning.summary||"Не удалось подобрать отделку комнаты"]):[];
-    const warnHtml=obj.finishWarning?`<div class="finish-warn-box finish-warn-hover"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`:"";
+    if(bareDup.hasDuplicate)warnReasons.push(bareDup.reason+(bareDup.extraEur>0?` (+${money(bareDup.extraEur)})`:""));
+    const warnHtml=warnReasons.length?`<div class="finish-warn-box finish-warn-hover"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`:"";
     /* Миниатюра собранного поста (та же EPPostImage, что в конструкторе) вместо простыни
        названий — сразу видно рамку, посты и импосты. */
     hover.innerHTML=`<h4>${esc(postNumberLabel(obj))}</h4><div class="hover-thumb">${assembledPostHtml(obj,{size:"sm"})}</div>
@@ -1585,9 +1591,11 @@ function renderProperties(){
     const pinned=hasCompare&&postCompare.isPinned(p.id);
     const relatedIds=hasCompare?postCompare.getRelated(p):[];
     const compareRow=hasCompare?`<div class="property-compare-actions"><button class="btn ghost small" id="pinPostBtn" type="button" title="Закрепить или снять карточку для сравнения (или Shift+клик по посту)">${pinned?"Открепить":"Закрепить"}</button>${relatedIds.length>1?`<button class="btn ghost small" id="compareRelatedBtn" type="button" title="Закрепить карточки всех постов этой проходной группы">Сравнить связанные (${relatedIds.length})</button>`:""}</div>`:"";
+    const bareDup=typeof bareDuplicateForPost==="function"?bareDuplicateForPost(p,light):{hasDuplicate:false};
     const warnReasons=p.finishWarning?(Array.isArray(p.finishWarning.reasons)&&p.finishWarning.reasons.length?p.finishWarning.reasons:[p.finishWarning.summary||"Не удалось подобрать отделку комнаты"]):[];
-    const finishWarnHtml=p.finishWarning
-      ?`<div class="finish-warn-box" role="alert"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul><button type="button" class="btn small finish-warn-fix" id="fixFinishWarnBtn">Исправить в конструкторе</button></div>`
+    if(bareDup.hasDuplicate)warnReasons.push(bareDup.reason+(bareDup.extraEur>0?` (+${money(bareDup.extraEur)})`:""));
+    const finishWarnHtml=warnReasons.length
+      ?`<div class="finish-warn-box" role="alert"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul><div style="display:flex;gap:6px;flex-wrap:wrap">${bareDup.hasDuplicate?`<button type="button" class="btn small finish-warn-fix" id="stripBareDupBtn">Убрать лишний голый механизм</button>`:""}<button type="button" class="btn small finish-warn-fix" id="fixFinishWarnBtn">Исправить в конструкторе</button></div></div>`
       :"";
     props.innerHTML=`${finishWarnHtml}<label>Пост<input value="${esc(postNumberLabel(p))}" disabled></label>
     <label>Комната<input value="${esc(room?.name||"Не назначена")}" disabled></label>
@@ -1603,6 +1611,20 @@ function renderProperties(){
     ${postGroupsPropHtml(p)}
     <label>Стоимость<input value="${moneyShown(postTotalCost(p,light))}" disabled></label>
     <div class="property-actions"><button class="btn primary" id="editSelected">Редактировать</button><button class="btn ghost" id="removeSelected">Удалить</button></div>${compareRow}`;
+    if($("stripBareDupBtn"))$("stripBareDupBtn").onclick=()=>{
+      if(typeof EPBareDuplicate==="undefined"||!EPBareDuplicate)return;
+      const curDup=bareDuplicateForPost(p);
+      if(!curDup.hasDuplicate)return;
+      const cleaned=EPBareDuplicate.stripDuplicates(p,curDup);
+      if(!cleaned.removedCount)return;
+      p.mechanismIds=cleaned.mechanismIds;
+      if(cleaned.keyGroups)p.keyGroups=cleaned.keyGroups;
+      if(cleaned.keyCrossNumbers)p.keyCrossNumbers=cleaned.keyCrossNumbers;
+      if(cleaned.keyMechanisms)p.keyMechanisms=cleaned.keyMechanisms;
+      if(cleaned.flatHalves)p.flatHalves=cleaned.flatHalves;
+      renderAll();renderProperties();renderSummary();scheduleSave();
+      toast(`Убрано лишних голых механизмов: ${cleaned.removedCount}`);
+    };
     if($("fixFinishWarnBtn"))$("fixFinishWarnBtn").onclick=()=>openPostBuilder({placedId:id});
     $("editSelected").onclick=()=>openPostBuilder({placedId:id});$("removeSelected").onclick=()=>removeEntity(kind,id);
     if($("pinPostBtn"))$("pinPostBtn").onclick=()=>postCompare.togglePin(p.id);
@@ -1986,9 +2008,19 @@ function lightingFor(posts){
     orderForPartition:key=>key==null?Infinity:(roomOrder.has(key)?roomOrder.get(key):Infinity),
     plan:EPLightingGroups.plan,planDeps
   });
-  return {plan,places,
-    rows:EPLightingPlan.rowsByPost(plan,places,EPLightingGroups.GAP_TEXTS),
-    ambiguous:[...ambiguous.values()]};
+  const rowsMap=EPLightingPlan.rowsByPost(plan,places,EPLightingGroups.GAP_TEXTS);
+  const bareDuplicates=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzeProject==="function")
+    ? EPBareDuplicate.analyzeProject(posts,{product,lightingRowsOf:po=>rowsMap.get(EPLightingPlan.postKey(po))||[],postKey:EPLightingPlan.postKey})
+    : {posts:[],totalExtraEur:0};
+  return {plan,places,rows:rowsMap,ambiguous:[...ambiguous.values()],bareDuplicates};
+}
+function bareDuplicateForPost(post,light){
+  if(!post||typeof EPBareDuplicate==="undefined"||!EPBareDuplicate||typeof EPBareDuplicate.analyzePost!=="function"){
+    return {hasDuplicate:false,duplicates:[],extraEur:0,summary:"",reason:""};
+  }
+  const l=light===undefined?projectLighting():light;
+  const rows=(l&&l.rows instanceof Map)?(l.rows.get(EPLightingPlan.postKey(post))||[]):[];
+  return EPBareDuplicate.analyzePost(post,{product,lightingRows:rows});
 }
 /* Строки групп света ОДНОГО поста с номером модуля клавиши. Номер берём из той же
    EPPosts.moduleLayout, что рисует слоты конструктора: там сборка показана одним рядом слева
@@ -2111,10 +2143,19 @@ function ambiguityHtml(light,options){
 /* Один блок «Группы света» на все документы и на панель проекта — по правилу «два документа об
    одном проекте не могут противоречить». Вёрстку собирает чистый EPLightingPlan.buildHtml,
    формулировки причин — из EPLightingGroups.GAP_TEXTS; своего словаря здесь нет намеренно. */
+function bareDuplicateHtml(light,options){
+  if(!light||!light.bareDuplicates||typeof EPBareDuplicate==="undefined"||!EPBareDuplicate||typeof EPBareDuplicate.buildHtml!=="function")return"";
+  return EPBareDuplicate.buildHtml(light.bareDuplicates,{
+    esc,money,
+    showPrices:options?.prices!==false,
+    showArticles:options?.articles!==false
+  });
+}
 function lightingHtml(light,title,options){
   if(!light)return"";
   return EPLightingPlan.buildHtml(light.plan,{esc,money,moneyShown,title:title||"Группы света",total:options?.prices===false?0:EPEstimate.lightingPlanSumShown(light&&light.plan,displayRate(),displayCurrency())})
-    +ambiguityHtml(light,options);
+    +ambiguityHtml(light,options)
+    +(typeof bareDuplicateHtml==="function"?bareDuplicateHtml(light,options):"");
 }
 
 /* Сам расчёт вынесен в js/estimate.js (EPEstimate) — чистая функция без state и DOM,

@@ -1050,6 +1050,12 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
   const finishWarnHtml=finishWarnData
     ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
     :"";
+  const bareDupData=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzePost==="function")
+    ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
+    : {hasDuplicate:false};
+  const bareDupHtml=bareDupData.hasDuplicate
+    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${bareDupData.extraEur>0?` (+${esc(money(bareDupData.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+    : "";
   const mechNoticeHtml=placedDiscontinued.length
     ?`<div class="builder-notice" role="status"><strong>Механизм снят с производства</strong><span>${esc(placedDiscontinued.map(m=>m.code||"без артикула").join(", "))} — больше не выпускается и новым постам не предлагается. В этом посте механизм оставлен — смета считается по нему.</span></div>`
     :"";
@@ -1078,7 +1084,13 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
     }else if(rawIds.length){
       noFrameHtml=`<div class="builder-notice" role="status"><strong>${esc(hint.title)}</strong><span>${esc(hint.text)}</span></div>`;
     }
-    const err=finishWarnHtml+noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
+    const bareDupNoFrame=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzePost==="function")
+      ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
+      : {hasDuplicate:false};
+    const bareDupNoFrameHtml=bareDupNoFrame.hasDuplicate
+      ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupNoFrame.reason)}${bareDupNoFrame.extraEur>0?` (+${esc(money(bareDupNoFrame.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+      : "";
+    const err=finishWarnHtml+bareDupNoFrameHtml+noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
     builderCtx=poolEmpty
       ? {mechs:[],seriesCount:0,keepMechs:[],missingMechIds,addMax:0,maxPostCap:0,remaining:0,occupied:match.occupied,maxCapacity:0,mechsMode:true,frame:null,errorHtml:err,frameMissing:true,framePoolEmpty:true}
       : {mechs:catalogMechs,seriesCount:poolRes.mechanisms.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs:allMechanisms.concat(placedDiscontinued),missingMechIds,addMax:poolRes.maxAddSpan,maxPostCap:poolRes.maxReplaceSpan,remaining:poolRes.maxAddSpan,occupied:match.occupied,maxCapacity:poolRes.maxCapacity,mechsMode:true,frame:null,errorHtml:err,frameMissing:false,framePoolEmpty:false};
@@ -1492,6 +1504,12 @@ function renderBuilder(){
   const finishWarnHtml=finishWarnData
     ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
     :"";
+  const bareDupData=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzePost==="function")
+    ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
+    : {hasDuplicate:false};
+  const bareDupHtml=bareDupData.hasDuplicate
+    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${bareDupData.extraEur>0?` (+${esc(money(bareDupData.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+    : "";
   const frameNoticeHtml=frameDiscontinued
     ?`<div class="builder-notice" role="status"><strong>Накладка снята с производства</strong><span>Артикул ${esc(selectedFrame.code||"")} больше не выпускается и новым постам не предлагается. В этом посте накладка оставлена: изделие могло быть заложено в проект до снятия и физически существует — смета считается по ней. При желании выберите замену в поле «Накладка».</span></div>`
     :"";
@@ -1518,7 +1536,7 @@ function renderBuilder(){
   /* mechs каталога = catalogMechs (суженное под цвет комнаты); seriesCount — сколько было ДО цвета,
      чтобы renderBuilderCatalog отличил «начинка обнулилась цветом» от «каталог не загружен».
      innardsColor — цвет накладки комнаты, которым сузили (для объяснения словами). */
-  builderCtx={mechs:catalogMechs,seriesCount:mechs.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs,missingMechIds,addMax,maxPostCap,remaining,frame:selectedFrame,errorHtml:finishWarnHtml+frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame)};
+  builderCtx={mechs:catalogMechs,seriesCount:mechs.length,innardsColor,mechColorMode:!!roomMechColor,keepMechs,missingMechIds,addMax,maxPostCap,remaining,frame:selectedFrame,errorHtml:finishWarnHtml+bareDupHtml+frameNoticeHtml+mechNoticeHtml+missingMechErrorHtml+builderErrorHtml(dist,selectedFrame)};
   renderBuilderCatalog();
   renderBuilderComposition(selectedFrame,builderCtx.errorHtml,light,draft);
   /* Сохранять можно, только когда сборка физически собирается (никакой механизм не шире поста
@@ -2064,6 +2082,18 @@ function renderBuilderComposition(selectedFrame,errorHtml="",light=null,draft=nu
   host.innerHTML=`${errorHtml||""}<div class="composition-head"><strong>Состав поста</strong><span>Стандарт: ${esc(STANDARD_LABEL[comp.standard]||comp.standard)}</span></div>
     ${supportRow}${boxRow}${lightRow}${backRow}${sensorRow}
     <div class="composition-row total"><span>Стоимость поста</span><b>${moneyShown(postTotalCost(post,light))}</b></div>${note}${lightBlock}`;
+  const stripBtn=$("builderStripBareDupBtn");
+  if(stripBtn&&typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate){
+    stripBtn.onclick=()=>{
+      const curDup=EPBareDuplicate.analyzePost(post,{product,lightingRows:lightingRowsFor(post,light)});
+      if(!curDup.hasDuplicate)return;
+      const drop=new Set(curDup.duplicates.map(d=>d.index));
+      state.builder.slots=state.builder.slots.filter((_,idx)=>!drop.has(idx));
+      state.builder.targetSlot=null;
+      renderBuilder();
+      toast(`Убрано лишних голых механизмов: ${drop.size}`);
+    };
+  }
 }
 function changePostSlotCount(){
   const count=Number($("postSlotCount").value);

@@ -1022,6 +1022,8 @@
      механизма по роли и серии, печатный блок для документов. Грузится ПОСЛЕ lightingGroups
      (использует его тексты пробелов) и до estimate/installSheet, которые его результат печатают. -->
 <script src="js/lightingPlan.js?v=20261219.2"></script>
+<!-- Защита от двойной оплаты голого механизма рядом с клавишей (Блок 6 · К1). Чистый модуль, до app.js/postBuilder.js. -->
+<script src="js/bareDuplicate.js?v=20261220.1"></script>
 <!-- Чистый модуль (ни DOM, ни state): раскрой расчёта групп света ПО КОМНАТАМ и слияние обратно
      в один план. Грузится ПОСЛЕ lightingGroups/lightingPlan (использует их plan и форму мест) и
      до app.js, который через него считает projectLighting. -->
@@ -1071,7 +1073,7 @@
 <!-- Конвертация HEIC/HEIF (айфон, мессенджеры) в JPEG — ОДНО место на план и бланк КП (§7.1).
      Декодер vendor/heic-to подключается лениво, только когда реально пришёл HEIC. -->
 <script src="js/heicImport.js?v=20261025.1"></script>
-<script src="js/floorDocs.js?v=20261219.2"></script>
+<script src="js/floorDocs.js?v=20261220.1"></script>
 <script src="js/offerPdf.js?v=20261215.2"></script>
 <script src="js/installSheet.js?v=20261219.1"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
@@ -1147,7 +1149,7 @@
 <script src="js/postFinishAdapt.js?v=20261219.6"></script>
 <!-- Блок 4.2: подбор рамки после механизмов (чистое правило, до postBuilder.js). -->
 <script src="js/frameMatch.js?v=20261219.3"></script>
-<script src="js/postBuilder.js?v=20261219.5"></script>
+<script src="js/postBuilder.js?v=20261220.1"></script>
 <script src="js/roomLineRepair.js?v=20261213.2"></script>
 <script src="js/roomLineSync.js?v=20261214.1"></script>
 <script src="js/floorScope.js?v=20261214.1"></script>
@@ -1220,6 +1222,6 @@
 <script src="js/postCompare.js?v=20261219.4"></script>
 <script src="js/specFocus.js?v=20261219.2"></script>
 <script src="js/userGuide.js?v=20261219.1"></script>
-<script src="js/app.js?v=20261220.2"></script>
+<script src="js/app.js?v=20261220.3"></script>
 </body>
 </html>

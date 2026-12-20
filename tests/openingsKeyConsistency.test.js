@@ -104,3 +104,16 @@ test("сторож: ключи файла ↔ рантайм-обогащени�
   }
   assert.ok(matched >= 40, `сторож должен реально сверить десятки накладок, а сверил ${matched}`);
 });
+
+test("Блок 6: 3 новые рамки (14642.AB.01, 21642.08, 21642.18) имеют фото на диске и валидный mountRect (не рисуются схемой)", async () => {
+  const win = loadRuntime();
+  const frames = (await win.DataService.getProducts()).filter(p => p.kind === "frame");
+  for (const code of ["14642.AB.01", "21642.08", "21642.18"]) {
+    const f = frames.find(x => x.code === code);
+    assert.ok(f, `накладка ${code} должна быть в каталоге`);
+    assert.ok(f.imageUrl && !/no-photo/.test(f.imageUrl), `${code} должна иметь собственное фото`);
+    assert.ok(fs.existsSync(path.join(ROOT, f.imageUrl)), `файл фото ${f.imageUrl} должен существовать на диске`);
+    assert.ok(f.mountRect && f.mountRect.width > 30 && f.mountRect.height > 30,
+      `${code} должна получать валидный mountRect из EP_VIMAR_OPENINGS (не рисоваться схемой)`);
+  }
+});

@@ -491,6 +491,16 @@ function filterLighting(light, allowedPosts, allowedRooms) {
   if (Array.isArray(light.ambiguous)) {
     nextLight.ambiguous = filteredPlaces.length ? light.ambiguous.slice() : [];
   }
+  if (light.bareDuplicates && Array.isArray(light.bareDuplicates.posts)) {
+    const bd = typeof EPBareDuplicate !== "undefined" ? EPBareDuplicate : (typeof window !== "undefined" ? window.EPBareDuplicate : null);
+    if (bd && typeof bd.filterProjectResult === "function") {
+      nextLight.bareDuplicates = bd.filterProjectResult(light.bareDuplicates, allowedPostKeys);
+    } else {
+      const kept = light.bareDuplicates.posts.filter(h => allowedPostKeys.has(String(h.postKey)));
+      const totalExtraEur = Math.round(kept.reduce((s, h) => s + (h.analysis ? h.analysis.extraEur : 0), 0) * 100) / 100;
+      nextLight.bareDuplicates = { posts: kept, totalExtraEur };
+    }
+  }
   return nextLight;
 }
 
