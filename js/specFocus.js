@@ -76,7 +76,7 @@ function resolveNextRow(oldGroups, newGroups, editedRow, targetRow, opts) {
     // Если пользователь шёл вперёд (Tab → следующая строка), двигаем фокус на следующую
     // редактируемую строку после объединённой, чтобы не застревать на той же строке дважды.
     const pos = editable.indexOf(newEdIdx);
-    if (tgtIdx > edIdx && pos >= 0 && pos + 1 < editable.length) {
+    if ((!opts || opts.viaTab !== false) && tgtIdx > edIdx && pos >= 0 && pos + 1 < editable.length) {
       return editable[pos + 1];
     }
     return newEdIdx;

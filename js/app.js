@@ -2742,18 +2742,22 @@ function applySegmentWallToPosts(postsList,opts){
 function notifyPostsNearWallSegment(a,b,targetWall,opts){
   if(typeof EPWallSegments==="undefined"||!EPWallSegments||!targetWall||!notices)return;
   const o=opts||{};
-  const near=EPWallSegments.postsNearSegment(state.posts||[],a,b,{
+  const kind="segWall:"+(o.noticeKey||"wall");
+  notices.dismiss(kind);
+  const nearby=(start,end)=>EPWallSegments.postsNearSegment(state.posts||[],start,end,{
     roomId:o.roomId,floorId:o.floorId,targetWall,
     postWallType:p=>EPPosts.postWallType(p,"solid")
   });
+  const near=nearby(a,b);
   if(!near.length)return;
-  const postIds=near.map(p=>p.id);
+  const postIds=new Set(near.map(p=>String(p.id)));
   const wWord=EPRoomWalls.WALL_WORD[targetWall]||targetWall;
   const nums=near.map(p=>"№ "+p.number).join(", ");
   const text=`У отмеченной стены (${wWord}) ${near.length>1?"стоят посты "+nums:"стоит пост "+nums} с другим типом стены`;
-  const kind="segWall:"+(o.noticeKey||"wall");
-  const live=()=>postIds.map(id=>(state.posts||[]).find(p=>String(p.id)===String(id)))
-    .filter(p=>p&&EPPosts.postWallType(p,"solid")!==targetWall);
+  const live=()=>{
+    const seg=EPWallSegments.currentSegment(state,o,targetWall);
+    return seg?nearby(seg.a,seg.b).filter(p=>postIds.has(String(p.id))):[];
+  };
   const pruneWhen=()=>live().length===0;
   notices.show(kind,text,pruneWhen,{
     label:`Перевести ${near.length>1?"посты ("+near.length+")":"пост"} на ${wWord}`,
@@ -2773,9 +2777,10 @@ function setRoomEdgeWall(room,edgeIndex,type){
   const label=EPWallSegments.edgeLabel(room,edgeIndex);
   const word=next?(EPWallSegments.WALL_LABEL[next]||next):"как у комнаты";
   toast(`${room.name||"Комната"} · ${label}: ${word}`);
+  if(!next&&notices)notices.dismiss("segWall:"+room.id+":"+edgeIndex);
   if(next&&Array.isArray(room.polygon)&&room.polygon.length>=3){
     const a=room.polygon[edgeIndex],b=room.polygon[(edgeIndex+1)%room.polygon.length];
-    notifyPostsNearWallSegment(a,b,next,{roomId:room.id,floorId:room.floorId,noticeKey:room.id+":"+edgeIndex});
+    notifyPostsNearWallSegment(a,b,next,{roomId:room.id,floorId:room.floorId,edgeIndex,noticeKey:room.id+":"+edgeIndex});
   }
 }
 function toggleRoomEdgeWall(room,edgeIndex){
@@ -2790,8 +2795,9 @@ function setWallSegmentType(wall,type){
   drawWalls();renderProperties();persistProject();
   const word=wt?(EPWallSegments.WALL_LABEL[wt]||wt):"не задан";
   toast(`Тип стены участка: ${word}`);
+  if(!wt&&notices)notices.dismiss("segWall:w:"+wall.id);
   if(wt&&wall.a&&wall.b){
-    notifyPostsNearWallSegment(wall.a,wall.b,wt,{floorId:wall.floorId,noticeKey:"w:"+wall.id});
+    notifyPostsNearWallSegment(wall.a,wall.b,wt,{floorId:wall.floorId,wallId:wall.id,noticeKey:"w:"+wall.id});
   }
 }
 /* ---- Блок 4.3: адаптация отделки при переносе, пересчёте комнаты и уведомление «Требует внимания» ---- */
@@ -4645,11 +4651,12 @@ function onSpecDiscountChange(input){
   if(typeof _pendingDiscTargetRow!=="undefined")_pendingDiscTargetRow=null;
   /* Приоритет у pending (Tab / Shift+Tab / mousedown / focusout): в Chrome событие change
      приходит до смены activeElement, когда activeElement всё ещё указывает на старое поле. */
-  const targetRow=pending!=null?pending:activeRow;
+  const viaTab=pending!=null&&typeof pending==="object"&&pending.viaTab===true;
+  const targetRow=viaTab?pending.row:(pending!=null?pending:activeRow);
   applyItemDiscount(g.members,input.value);
   if(targetRow!=null){
     const nextRow=(typeof EPSpecFocus!=="undefined"&&EPSpecFocus&&typeof EPSpecFocus.resolveNextRow==="function")
-      ?EPSpecFocus.resolveNextRow(oldGroups,_specGroups,editedRow,targetRow)
+      ?EPSpecFocus.resolveNextRow(oldGroups,_specGroups,editedRow,targetRow,{viaTab})
       :targetRow;
     if(nextRow!=null){
       const focusTarget=()=>{
@@ -4680,7 +4687,7 @@ if($("specList")&&$("specList").addEventListener){
     const all=Array.from($("specList").querySelectorAll("input[data-disc-row]"));
     const idx=all.indexOf(inp);
     const next=idx>=0?all[idx+(e.shiftKey?-1:1)]:null;
-    _pendingDiscTargetRow=next?next.dataset.discRow:null;
+    _pendingDiscTargetRow=next?{row:next.dataset.discRow,viaTab:true}:null;
   });
   $("specList").addEventListener("mousedown",e=>{
     const inp=e.target&&e.target.closest?e.target.closest("input[data-disc-row]"):null;
@@ -4688,7 +4695,10 @@ if($("specList")&&$("specList").addEventListener){
   });
   $("specList").addEventListener("focusout",e=>{
     const rel=e.relatedTarget&&e.relatedTarget.closest?e.relatedTarget.closest("input[data-disc-row]"):null;
-    if(rel)_pendingDiscTargetRow=rel.dataset.discRow;
+    if(rel&&_pendingDiscTargetRow==null)_pendingDiscTargetRow=rel.dataset.discRow;
+  });
+  $("specList").addEventListener("focusin",()=>{
+    _pendingDiscTargetRow=null;
   });
 }
 $("specList").onchange=e=>{

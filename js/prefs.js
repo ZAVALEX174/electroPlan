@@ -5,33 +5,41 @@
    пишем точечно (get/set по имени). Модуль без state и DOM.
 
    Битый JSON или недоступный LocalStorage (приватный режим, квота) не должны валить интерфейс:
-   чтение возвращает fallback, запись молча пропускается — предпочтение вида не критично. */
+   чтение возвращает fallback, для группировки спецификации сохраняем выбор до закрытия страницы. */
 (() => {
 "use strict";
 
 const KEY = "ep_prefs";
 
+const GROUPING = "supplierSpecByCollection";
+let sessionGrouping;
+
 function readAll() {
   try {
     const obj = JSON.parse((typeof localStorage !== "undefined" && localStorage.getItem(KEY)) || "{}");
-    return obj && typeof obj === "object" ? obj : {};
+    return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
   } catch (e) {
-    return {};
+    return null;
   }
 }
 
 function get(name, fallback) {
-  const all = readAll();
+  if (name === GROUPING && sessionGrouping !== undefined) return sessionGrouping;
+  const all = readAll() || {};
   return Object.prototype.hasOwnProperty.call(all, name) ? all[name] : fallback;
 }
 
 function set(name, value) {
   const all = readAll();
+  if (name === GROUPING) sessionGrouping = value;
+  // Не затираем остальные предпочтения и счётчики КП при временной ошибке чтения.
+  if (!all) return;
   all[name] = value;
   try {
     localStorage.setItem(KEY, JSON.stringify(all));
+    if (name === GROUPING) sessionGrouping = undefined;
   } catch (e) {
-    /* квота/приватный режим — предпочтение вида не критично, молча остаёмся на прежнем */
+    /* Для группировки остаётся значение текущего сеанса. */
   }
 }
 

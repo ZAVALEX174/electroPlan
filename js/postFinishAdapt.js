@@ -566,8 +566,21 @@ function adaptPostToRoom(post, room, deps) {
 
     const seriesGroups = groupFramesBySeries(pool, srcSeries, D);
     for (let gi = 0; gi < seriesGroups.length; gi++) {
-      const subPool = seriesGroups[gi];
-      const repFrame = pickRepresentativeFrame(subPool, ownColorKey, D);
+      // У центральных накладок число клавиш не определяет размер коробки.
+      // При смене отделки внутри серии сохраняем способ монтажа и размер.
+      const subPool = seriesGroups[gi].filter(f => {
+        if (!srcFrame || srcFrame.standard !== "IT" || f.standard !== "IT"
+            || !(Number(srcFrame.boxModularity) > 0) || !/CENTRAL/.test(srcFrame.principle || "")
+            || !D.productSeries(f).some(series => srcSeries.includes(series))) return true;
+        return f.principle === srcFrame.principle && Number(f.boxModularity) === Number(srcFrame.boxModularity);
+      });
+      if (!subPool.length) {
+        addReason("Нет накладки под исходную монтажную коробку в отделке комнаты");
+        continue;
+      }
+      // Одинаковое название цвета может соответствовать нескольким разным артикулам.
+      const original = subPool.find(f => Number(f.id) === Number(post.frameId));
+      const repFrame = original || pickRepresentativeFrame(subPool, ownColorKey, D);
       if (!repFrame) continue;
 
       // Если у варианта не задан frameColor (например, только collection:"Linea"),
@@ -615,7 +628,7 @@ function adaptPostToRoom(post, room, deps) {
         frameSlotCount: D.frameSlotCount,
         frameFitsMechs: fitsMechs
       };
-      const swap = D.Posts
+      const swap = original && fitsMechs(original) ? original : D.Posts
         ? preferOwn(subPool, ownCriteria, p => D.Posts.pickRoomFrame(post.frameId, p, pickDeps))
         : subPool.find(fitsMechs) || null;
 

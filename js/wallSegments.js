@@ -234,6 +234,16 @@ function detectSegmentWall(point, room, walls, opts) {
   return best;
 }
 
+/* После переноса или отмены используем актуальные координаты и тип участка. */
+function currentSegment(state, ref, targetWall) {
+  const room = ref.roomId == null ? null : (state.rooms || []).find(r => r.id === ref.roomId);
+  if (ref.roomId != null && (!room || room.floorId !== ref.floorId)) return null;
+  const walls = ref.wallId == null ? [] : [...(state.walls || []), ...(state.autoWalls || [])];
+  return markedSegmentsFor(room, walls, ref.floorId).find(seg =>
+    seg.wallType === targetWall && (room ? seg.edgeIndex === ref.edgeIndex : seg.wallId === ref.wallId)
+  ) || null;
+}
+
 /* Посты рядом с отрезком (a, b), у которых текущий тип стены отличается от targetWall.
    Если задан roomId — берём только посты этой комнаты (для ребра контура комнаты);
    для отдельной стены (roomId == null) — все посты того же этажа рядом с отрезком. */
@@ -326,7 +336,7 @@ const api = {
   validWallType, pointToSegmentDist,
   normalizeEdgeWalls, getEdgeWall, setEdgeWall, cycleEdgeWall, roomEdgeWallKinds,
   shiftEdgeWallsOnInsert, shiftEdgeWallsOnDelete, remapEdgeWallsByGeometry,
-  markedSegmentsFor, detectSegmentWall, postsNearSegment,
+  markedSegmentsFor, detectSegmentWall, currentSegment, postsNearSegment,
   edgeDirectionHint, edgeLabel, roomEdgesFieldHtml, wallSegmentTypeHtml
 };
 if (typeof window !== "undefined") window.EPWallSegments = api;

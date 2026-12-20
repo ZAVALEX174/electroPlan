@@ -112,18 +112,23 @@ function verifyInvariants(flatCollect, groups, shownCountFn) {
   const flatUnits = flatRows.reduce((s, r) => s + countOf(r), 0);
 
   const grps = Array.isArray(groups) ? groups : [];
-  const grpNames = grps.reduce((s, g) => s + g.totalNames, 0);
-  const grpUnits = grps.reduce((s, g) => s + g.totalUnits, 0);
+  const expected = new Set(flatRows);
   const seen = new Set();
-  let dup = false;
+  let dup = false, consistent = true, grpNames = 0, grpUnits = 0;
   for (const g of grps) {
+    let units = 0;
     for (const r of g.rows) {
+      if (!expected.has(r) || collectionOf(r && r.series).key !== g.key) consistent = false;
       if (seen.has(r)) dup = true;
       seen.add(r);
+      units += countOf(r);
     }
+    if (g.totalNames !== g.rows.length || g.totalUnits !== units) consistent = false;
+    grpNames += g.rows.length;
+    grpUnits += units;
   }
   return {
-    ok: !dup && seen.size === flatNames && grpNames === flatNames && grpUnits === flatUnits,
+    ok: consistent && !dup && seen.size === flatNames && grpNames === flatNames && grpUnits === flatUnits,
     flatNames,
     grpNames,
     flatUnits,

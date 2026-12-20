@@ -446,3 +446,27 @@ test("10. filterMechsByFrameColor: в конструкторе при галоч
   assert.ok(hemp.length >= 60 && hemp.some(m => m.code === "30208.C") && !hemp.some(m => m.code === "30208.B"));
   assert.ok(black.length >= 60 && black.some(m => m.code === "30208.G") && !black.some(m => m.code === "30208.B"));
 });
+
+test("Vintage: при смене цвета механизма сохраняются артикул и размер подходящей накладки", () => {
+  const room = { collection: "Eikon Vintage", frameColor: "Бронза", mechColor: "Антрацит" };
+  for (const code of ["22672.1.91", "22673.1.91"]) {
+    const post = { frameId: byCode(code).id, mechanismIds: [byCode("22004.91").id] };
+    const plan = EPPostFinishAdapt.adaptPostToRoom(post, room, DEPS);
+    assert.equal(plan.ok, true);
+    assert.equal(product(plan.frameId).code, code);
+    assert.equal(product(plan.mechanismIds[0]).code, "22004.03");
+  }
+});
+
+test("Vintage: при смене отделки 3М остаётся 3М, без аналога нужна ручная проверка", () => {
+  const post = { frameId: byCode("22673.1.91").id, mechanismIds: [byCode("22004.91").id] };
+  const room = { collection: "Eikon Vintage", frameColor: "Сатинированная латунь" };
+  const plan = EPPostFinishAdapt.adaptPostToRoom(post, room, DEPS);
+  assert.equal(product(plan.frameId).code, "22673.1.89");
+  const unavailable = EPPostFinishAdapt.adaptPostToRoom(post, room, {
+    ...DEPS, byKind: kind => byKind(kind).filter(p => p.code !== "22673.1.89")
+  });
+  assert.equal(unavailable.ok, false);
+  assert.equal(unavailable.changed, false);
+  assert.ok(unavailable.warning);
+});

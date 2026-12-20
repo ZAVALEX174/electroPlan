@@ -1075,7 +1075,7 @@
 <script src="js/offerPdf.js?v=20261215.2"></script>
 <script src="js/installSheet.js?v=20261219.1"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
-<script src="js/supplierByCollection.js?v=20261219.1"></script>
+<script src="js/supplierByCollection.js?v=20261219.2"></script>
 <script src="js/supplierSpec.js?v=20261219.1"></script>
 <script src="js/packRound.js?v=20261022.1"></script>
 <!-- Добор до целых упаковок (К6б): чистый модуль (ни DOM, ни state) — единая карта «артикул → упаковка»
@@ -1112,7 +1112,7 @@
      помещение. Чистый модуль (ни DOM, ни state, ни каталога) — список/операции над вариантами и
      правило размещения. Грузится до app.js, который в частях 3–4 добавит селектор и размещение. -->
 <script src="js/roomVariants.js?v=20261031.1"></script>
-<script src="js/wallSegments.js?v=20261219.1"></script>
+<script src="js/wallSegments.js?v=20261219.2"></script>
 <script src="js/roomWalls.js?v=20261219.1"></script>
 <script src="js/roomVariantsUi.js?v=20261108.1"></script>
 <script src="js/roomCarry.js?v=20261024.1"></script>
@@ -1125,7 +1125,7 @@
 <script src="js/planImport.js?v=20261025.4"></script>
 <!-- Пользовательские предпочтения интерфейса (вид выбора отделки и т.п.) — один ключ ep_prefs,
      отдельно от снимка проекта. Грузится до app.js, который через него читает выбранный вид. -->
-<script src="js/prefs.js?v=20260915.1"></script>
+<script src="js/prefs.js?v=20261219.2"></script>
 <!-- Книга клиентов (А7): список прошлых заказчиков в EPPrefs, подсказка по ФИО, подстановка реквизитов
      и общей скидки. Чистая часть + тонкий attach. Грузится ПОСЛЕ prefs.js (берёт EPPrefs) и ДО app.js. -->
 <script src="js/clientBook.js?v=20261108.3"></script>
@@ -1144,7 +1144,7 @@
      подключает её через EPWallScope.create({$, WALL_STEP_LABEL}). -->
 <script src="js/wallScope.js?v=20260927.1"></script>
 <!-- Блок 4.3: адаптация отделки поста (накладка + механизмы) при размещении, переносе и пересчёте комнаты (чистое правило, до postBuilder/postVariant/app). -->
-<script src="js/postFinishAdapt.js?v=20261219.5"></script>
+<script src="js/postFinishAdapt.js?v=20261219.6"></script>
 <!-- Блок 4.2: подбор рамки после механизмов (чистое правило, до postBuilder.js). -->
 <script src="js/frameMatch.js?v=20261219.3"></script>
 <script src="js/postBuilder.js?v=20261219.5"></script>
@@ -1218,8 +1218,8 @@
 <script src="js/floors.js?v=20261214.2"></script>
 <script src="js/postLibrary.js?v=20261219.3"></script>
 <script src="js/postCompare.js?v=20261219.4"></script>
-<script src="js/specFocus.js?v=20261219.1"></script>
+<script src="js/specFocus.js?v=20261219.2"></script>
 <script src="js/userGuide.js?v=20261219.1"></script>
-<script src="js/app.js?v=20261219.12"></script>
+<script src="js/app.js?v=20261219.13"></script>
 </body>
 </html>

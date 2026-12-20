@@ -95,3 +95,11 @@ test("Блок 7 (З4): проводка onSpecDiscountChange используе
   assert.deepEqual(focused, ['input[data-disc-row="1"]'], "фокус переведён на новый индекс 1 (строка p3)");
   assert.equal(ctx._pendingDiscTargetRow, null, "ожидающий фокус очищен после срабатывания");
 });
+
+test("Клик по сливающейся скидке не переносит фокус на чужую позицию", () => {
+  const a={}, b={}, c={};
+  const old=[a,b,c].map(m=>({members:[m]}));
+  const next=[{members:[a,b]},{members:[c]}];
+  assert.equal(EPSpecFocus.resolveNextRow(old,next,0,1,{viaTab:false}),0);
+  assert.equal(EPSpecFocus.resolveNextRow(old,next,0,1,{viaTab:true}),1);
+});

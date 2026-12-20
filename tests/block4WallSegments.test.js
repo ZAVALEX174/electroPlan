@@ -181,3 +181,37 @@ test("EPWallSegments UI HTML: экранирование и корректный
   assert.match(wHtml, /data-wall-seg="hollow"[^>]*>ГКЛ/);
   assert.match(wHtml, /aria-checked="true" class="wall-type-option active" data-wall-seg="hollow"/);
 });
+
+test("Перевод по участку проверяет текущую стену, комнату и положение каждого поста", () => {
+  const stand = require("./helpers/appStand.js");
+  const room = { id:"r", floorId:"f", polygon:[{x:0,y:0},{x:500,y:0},{x:500,y:500}] };
+  const wall = { id:"w", floorId:"f", a:room.polygon[0], b:room.polygon[1] };
+  const posts = [1,2,3,4].map(id => ({ id, number:id, roomId:"r", floorId:"f", x:id*50, y:0, wallType:"solid" }));
+  let notice, saves=0;
+  const noop=()=>{};
+  const ctx = { EPPosts, EPWallSegments, EPRoomWalls, state:{rooms:[room], walls:[wall], posts},
+    notices:{show:(kind,text,prune,action)=>{notice={prune,action}},dismiss:()=>{notice=null}},
+    renderRooms:noop,renderAll:noop,renderProperties:noop,drawWalls:noop,renderSummary:noop,toast:noop,
+    persistProject:()=>saves++ };
+  const setEdge=stand.run(["notifyPostsNearWallSegment","setRoomEdgeWall"],ctx);
+  setEdge(room,0,"hollow");
+  posts[0].y=250;
+  posts[1].roomId="other";
+  posts[2].floorId="other";
+  notice.action.onClick();
+  assert.deepEqual(posts.map(p=>p.wallType),["solid","solid","solid","hollow"]);
+  assert.equal(saves,2);
+  posts[3].wallType="solid";
+  setEdge(room,0,"hollow");
+  const old=notice;
+  setEdge(room,0,null);
+  assert.equal(old.prune(),true);
+  old.action.onClick();
+  assert.equal(posts[3].wallType,"solid");
+  const setWall=stand.run(["notifyPostsNearWallSegment","setWallSegmentType"],ctx);
+  setWall(wall,"hollow");
+  ctx.state.walls=[];
+  assert.equal(notice.prune(),true);
+  notice.action.onClick();
+  assert.equal(posts[3].wallType,"solid");
+});

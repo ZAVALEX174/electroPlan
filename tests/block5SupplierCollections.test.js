@@ -248,3 +248,57 @@ test("5.2: проводка supplierSpecData + supplierSpecHtml в js/docs.js п
   const htmlOff = run({}, null, { articles: true }, false, null);
   assert.ok(!htmlOff.includes("supplier-collection-row"), "при EPPrefs=false свод плоский");
 });
+
+test("Проверка свода замечает замену строки и устаревшие итоги", () => {
+  const rows=[{code:"V71303",count:3,series:[]},{code:"31000.B",count:4,series:["Linea"]}];
+  const groups=EPSupplierByCollection.groupRows(rows);
+  const check=()=>EPSupplierByCollection.verifyInvariants({rows},groups);
+  const item=groups[0].rows[0];
+  groups[0].rows[0]={...item,code:"WRONG"};
+  assert.equal(check().ok,false);
+  groups[0].rows[0]={...item,count:40};
+  assert.equal(check().grpUnits,43);
+  groups[0].rows[0]=item;
+  groups[0].totalUnits++;
+  groups[1].totalUnits--;
+  assert.equal(check().ok,false);
+});
+
+test("Настройка группировки остаётся доступной при переполнении хранилища", () => {
+  const ctx={window:{},localStorage:{getItem:()=> '{"supplierSpecByCollection":true}',setItem(){throw Error("QuotaExceededError")}}};
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,"../js/prefs.js"),"utf8"),ctx);
+  const prefs=ctx.window.EPPrefs;
+  prefs.set("supplierSpecByCollection",false);
+  assert.equal(prefs.get("supplierSpecByCollection",true),false);
+  prefs.set("supplierSpecByCollection",true);
+  assert.equal(prefs.get("supplierSpecByCollection",false),true);
+});
+
+test("КП: отказ чтения не затирает счётчики, выбор доходит до печати и сохраняется после восстановления", () => {
+  let stored = JSON.stringify({offerCounters:{2026:42},supplierSpecByCollection:true});
+  let blocked = true;
+  const ctx = {window:{},localStorage:{
+    getItem(){ if(blocked) throw Error("SecurityError"); return stored; },
+    setItem(k,v){ stored=v; }
+  }};
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,"../js/prefs.js"),"utf8"),ctx);
+  const EPPrefs=ctx.window.EPPrefs;
+  const sheet={checked:true}, p=prod("31000.B");
+  const set=stand.run("applyOfferOption",{ EPPrefs, $:()=>sheet });
+  const print=stand.run(["supplierSpecData","supplierSpecHtml"],{
+    state:{posts:[],devices:[{productId:p.id}],products:[p]}, product:()=>p,
+    EPEstimate:{separateLighting:()=>[]}, EPCatalog, EPSupplierSpec, EPOfferOptions, EPPackTopUp, EPPrefs, esc
+  });
+  const grouped=()=>print({},null,{articles:true},false,null).includes("supplier-collection-row");
+  assert.equal(grouped(),true);
+  set({id:"offer-supplier-by-collection",checked:false});
+  assert.equal(sheet.checked,false);
+  assert.equal(grouped(),false);
+  blocked=false;
+  assert.equal(grouped(),false);
+  set({id:"offer-supplier-by-collection",checked:true});
+  assert.equal(grouped(),true);
+  assert.equal(JSON.parse(stored).offerCounters[2026],42);
+  set({id:"offer-supplier-by-collection",checked:false});
+  assert.equal(JSON.parse(stored).supplierSpecByCollection,false);
+});
