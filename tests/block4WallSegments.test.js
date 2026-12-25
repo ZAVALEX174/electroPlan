@@ -215,3 +215,12 @@ test("Перевод по участку проверяет текущую ст�
   notice.action.onClick();
   assert.equal(posts[3].wallType,"solid");
 });
+
+test("Пересборка сохраняет тип ГКЛ короткого участка, в том числе при обратном обходе",()=>{
+  const a=[{x:0,y:0},{x:400,y:0},{x:400,y:300},{x:0,y:300}];
+  const split=[a[0],{x:100,y:0},...a.slice(1)];
+  const map=poly=>EPWallSegments.remapEdgeWallsByGeometry(a,{0:"hollow"},poly);
+  assert.deepEqual(map(split),{0:"hollow",1:"hollow"});
+  assert.deepEqual(map(split.slice().reverse()),{2:"hollow",3:"hollow"});
+  assert.equal(map(a.map(p=>({...p,y:p.y+30}))),null,"чужая параллельная стена не наследует тип");
+});

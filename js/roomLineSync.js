@@ -40,6 +40,24 @@ function edit(before,after){
   }
   return null;
 }
+/* Сохраняем номер исходной стороны при каждом разрезе. Операции выполняются
+   в порядке обхода контура, поэтому индекс уже учитывает предыдущие вставки. */
+function changedRoom(room,polygon,insertions,removed){
+  const next={...room,polygon};
+  if(!room.edgeWalls||(!insertions.length&&removed==null))return next;
+  const walls=typeof module!=="undefined"&&module.exports?require("./wallSegments.js"):window.EPWallSegments;
+  let marks=room.edgeWalls,n=room.polygon.length;
+  for(const index of insertions){
+    marks=walls.shiftEdgeWallsOnInsert(marks,(index+n-1)%n,n);
+    // Вставка перед первой вершиной меняет начало циклического списка.
+    if(index===0&&marks)marks=Object.fromEntries(Object.entries(marks).map(([k,v])=>[(Number(k)+1)%(n+1),v]));
+    n++;
+  }
+  if(removed!=null)marks=walls.shiftEdgeWallsOnDelete(marks,removed,n);
+  if(marks)next.edgeWalls=marks;
+  else delete next.edgeWalls;
+  return next;
+}
 function sync(rooms,lines,roomId,before,after){
   const reject=reason=>({rooms,lines,accepted:false,synced:false,reason});
   if(!Array.isArray(rooms)||!Array.isArray(lines)||lines.some(l=>!l||!point(l.a)||!point(l.b)))return reject("invalid-input");
@@ -65,7 +83,7 @@ function sync(rooms,lines,roomId,before,after){
       const a=same(l.a,old),b=same(l.b,old);
       return a||b?{...l,a:a?copy(next):l.a,b:b?copy(next):l.b}:l;
     });
-    transform=poly=>{
+    transform=(poly,insertions)=>{
       const result=[];
       poly.forEach((p,k)=>{
         result.push(same(p,old)?copy(next):p);
@@ -74,7 +92,7 @@ function sync(rooms,lines,roomId,before,after){
         const q=poly[(k+1)%poly.length],dx=q.x-p.x,dy=q.y-p.y;
         [prev,old,following].filter(v=>interior(v,p,q))
           .sort((a,b)=>(a.x-b.x)*dx+(a.y-b.y)*dy)
-          .forEach(v=>result.push(same(v,old)?copy(next):copy(v)));
+          .forEach(v=>{insertions.push(result.length);result.push(same(v,old)?copy(next):copy(v))});
       });
       return result;
     };
@@ -90,9 +108,9 @@ function sync(rooms,lines,roomId,before,after){
     while(ids.has(id))id=String(source.id||"rline")+"_split_"+(suffix++);
     nextLines=lines.slice();
     nextLines.splice(at,1,{...source,b:copy(added)},{...source,id,a:copy(added)});
-    transform=poly=>{
+    transform=(poly,insertions)=>{
       const result=[];
-      poly.forEach((p,k)=>{result.push(p);if(edge({a:p,b:poly[(k+1)%poly.length]},prev,next))result.push(copy(added))});
+      poly.forEach((p,k)=>{result.push(p);if(edge({a:p,b:poly[(k+1)%poly.length]},prev,next)){insertions.push(result.length);result.push(copy(added))}});
       return result;
     };
   }else{
@@ -118,12 +136,15 @@ function sync(rooms,lines,roomId,before,after){
   if(op.kind==="move"&&rooms.some(r=>r!==target&&r.roomSource==="lines"&&Array.isArray(r.polygon)&&shares(r.polygon,affectedEdges)&&r.polygon.some(p=>affectedEdges.some(([a,b])=>interior(p,a,b)))))return reject("unmatched-neighbour");
   if(op.kind==="add"&&rooms.some(r=>r!==target&&r.roomSource==="lines"&&Array.isArray(r.polygon)&&shares(r.polygon,affectedEdges)&&!r.polygon.some((p,k)=>edge({a:p,b:r.polygon[(k+1)%r.polygon.length]},affectedEdges[0][0],affectedEdges[0][1]))))return reject("unmatched-neighbour");
   const nextRooms=rooms.map(r=>{
-    if(r===target)return {...r,polygon:after.map(copy)};
+    if(r===target)return changedRoom(r,after.map(copy),op.kind==="add"?[i]:[],op.kind==="delete"?i:null);
     if(r.roomSource!=="lines"||!Array.isArray(r.polygon))return r;
     const shared=shares(r.polygon,affectedEdges);
     if(!shared)return r;
-    const polygon=transform(r.polygon);
-    return polygon.length===r.polygon.length&&polygon.every((p,k)=>same(p,r.polygon[k]))?r:{...r,polygon};
+    const insertions=[];
+    const polygon=transform(r.polygon,insertions);
+    if(polygon.length===r.polygon.length&&polygon.every((p,k)=>same(p,r.polygon[k])))return r;
+    const removed=op.kind==="delete"?r.polygon.findIndex(p=>same(p,before[i])):null;
+    return changedRoom(r,polygon,insertions,removed);
   });
   if(nextRooms.some((r,i)=>r!==rooms[i]&&!simple(r.polygon)))return reject("invalid-neighbour");
   return {rooms:nextRooms,lines:nextLines,accepted:true,synced:true};

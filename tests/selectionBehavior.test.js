@@ -431,7 +431,7 @@ test("deleteSelectedEntity: группа → removePosts(ids) один раз; �
 /* Узел иконки поста: как makeNode, но с готовым dataset.id — его ищет canvas.querySelector по data-id
    (ведущего makeDraggable держит сам, остальных членов группы находит через canvas). */
 function iconNode(id) { const n = makeNode(); n.dataset.id = String(id); return n; }
-function buildGroupDrag(state, nodes) {
+function buildGroupDrag(state, nodes, finishPostMove) {
   const spies = { refresh: 0, save: 0, renderProps: 0, renderRooms: 0, drop: [] };
   /* canvas.querySelector('.plan-icon[data-id="X"]') → узел X (или null). Разбираем только data-id —
      этого хватает makeDraggable для членов группы. */
@@ -439,7 +439,7 @@ function buildGroupDrag(state, nodes) {
     querySelector(sel) { const m = sel.match(/data-id="([^"]*)"/); return (m && nodes[m[1]]) || null; }
   };
   const ctx = {
-    HAS_POINTER: true, document: makeDoc(), EPDrag, EPConfig, EPSelection, state, canvas,
+    HAS_POINTER: true, document: makeDoc(), EPDrag, EPConfig, EPSelection, state, canvas, finishPostMove,
     spaceDown: false, setPanReady() {},
     setRoomDropHighlight() {}, clearRoomDropHighlight() {}, applyDropHighlight(ids) { spies.drop.push([...(ids || [])]); },
     ensureSelectTool() { return false; },
@@ -566,4 +566,13 @@ test("одиночный перенос поста (выделение не гр
   assert.deepEqual([state.posts[1].x, state.posts[1].y], [40, 10], "p2 (не выбран) не сдвинут — групповая ветка не сработала");
   assert.equal(spies.refresh, 0, "одиночный перенос идёт через updateObjectRoom, а не контракт группы");
   assert.equal(spies.save, 1, "одиночный перенос сохраняет один раз");
+});
+
+test("Групповой перенос передаёт на проверку типа стены все посты, даже в той же комнате",()=>{
+  const state=groupState(),nodes={p1:iconNode("p1"),p2:iconNode("p2"),p3:iconNode("p3")};
+  const calls=[];
+  const {api}=buildGroupDrag(state,nodes,(moved,changed)=>calls.push([Array.from(moved,p=>p.id),changed.length]));
+  const el=dragMember(api,nodes,"p1",state,20,20);
+  el.fire("pointerup",pointer({clientX:520,clientY:520}));
+  assert.deepEqual(calls,[[["p1","p2"],0]]);
 });

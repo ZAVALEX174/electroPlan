@@ -1334,8 +1334,7 @@ function moveSelectedBy(dx,dy){
     obj.x+=dx;obj.y+=dy;
     const node=findEntityNode(sel.kind,sel.id);if(node){node.style.left=obj.x+"px";node.style.top=obj.y+"px"}
     updateObjectRoom(obj);
-    if(sel.kind==="post"&&(obj.roomId??null)!==beforeRoom&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange([obj]);
-    if(sel.kind==="post"&&typeof applySegmentWallToPosts==="function")applySegmentWallToPosts([obj]);
+    if(sel.kind==="post"&&typeof finishPostMove==="function")finishPostMove([obj],(obj.roomId??null)!==beforeRoom?[obj]:[]);
     renderRooms();renderProperties();renderSummary();scheduleSave();
     return true;
   }
@@ -1364,8 +1363,7 @@ function moveSelectedBy(dx,dy){
     });
     refreshAfterRoomAssignments(renderRooms);
     const changed=moved.filter(p=>(p.roomId??null)!==beforeRooms.get(p.id));
-    if(changed.length&&typeof adaptPostsForRoomChange==="function")adaptPostsForRoomChange(changed);
-    if(moved.length&&typeof applySegmentWallToPosts==="function"&&applySegmentWallToPosts(moved).length){renderProperties();renderSummary()}
+    if(typeof finishPostMove==="function")finishPostMove(moved,changed);
     scheduleSave();
     return true;
   }
@@ -2891,6 +2889,14 @@ function warnFinishMismatch(postsList){
     :{label:"Показать",onClick:()=>selectEntity("post",firstId)};
   notices.show("finishWarning",text.trim(),pruneWhen,action);
 }
+/* Перенос мышью и стрелками. Сначала определяем коробки у всех постов,
+   затем обновляем отделку сменивших комнату и показываем окончательную цену. */
+function finishPostMove(moved,changed){
+  const walls=applySegmentWallToPosts(moved);
+  const adapted=changed.length&&adaptPostsForRoomChange(changed);
+  if(walls.length&&!adapted){renderProperties();renderSummary()}
+  if(walls.length||changed.length)postCompare.render();
+}
 function adaptPostsForRoomChange(postsList){
   if(typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return;
   const list=Array.isArray(postsList)?postsList:[];
@@ -2909,10 +2915,10 @@ function adaptPostsForRoomChange(postsList){
   });
   if(touched){
     renderPosts();renderGroupLinks();renderProperties();renderSummary();
-    if(typeof postCompare!=="undefined"&&postCompare)postCompare.render();
   }
   if(warned.length)warnFinishMismatch(warned);
   else if(adaptedCount>0)toast(adaptedCount===1?"Отделка поста адаптирована под комнату":`Отделка постов адаптирована под комнату: ${adaptedCount}`);
+  return touched;
 }
 function roomPostsNeedingFinishAdapt(room){
   if(!room||typeof EPPostFinishAdapt==="undefined"||!EPPostFinishAdapt)return [];
@@ -4044,17 +4050,9 @@ const POST_ICON_HALF=12;
    раздваиваться (§7.1). Само «кто с кем и в каком порядке» считает уже EPPlanLabels.groupChains. */
 function postsForGroupLinks(){
   return state.posts.map(p=>{
-    /* Комната поста для ПОКОМНАТНОГО разбиения связей: одноимённые группы в разных комнатах —
-       РАЗНЫЕ цепочки. Ключ берём ТЕМ ЖЕ EPLightingByRoom.partitionNorm, что и расчёт денег
-       (partitionKeyOf → p.roomId), чтобы план совпал со сметой. Пост без комнаты → «без помещения». */
     const room=EPLightingByRoom.partitionNorm(p.roomId);
-    /* Группы света поста — ТЕМ ЖЕ правилом связи, что и расчёт механизмов (EPLightingGroups.resolveGroup),
-       иначе линии на плане разойдутся с деньгами (§7.1). Приоритет: НОМЕР ПРОХОДНОЙ (p.keyCrossNumbers[i])
-       главнее — связь сквозная по проекту (global:true, groupChains не дробит её по комнатам, как и
-       buildRegistry считает N по всему проекту). Номера нет — связь по ИМЕНИ (p.keyGroups[i]), покомнатно,
-       как прежде. Ключ проходной — тот же EPLightingGroups.crossGroupKey, что в расчёте; ключ имени — тот
-       же groupKeyOf. Дубли ключа в одном посте схлопываем: в группе пост один. Пусто — место в связь не
-       идёт (одиночный выключатель линии не даёт). */
+    /* Линия соединяет посты по № проходной. Без номера печатаем только подпись.
+       Несколько клавиш одной проходной дают на холсте одну точку на пост. */
     const crosses=Array.isArray(p.keyCrossNumbers)?p.keyCrossNumbers:[];
     const names=Array.isArray(p.keyGroups)?p.keyGroups:[];
     const seenCross=Object.create(null),seenLabel=Object.create(null),groups=[];
@@ -4993,10 +4991,12 @@ const lightingGroupsEditor=EPLightingGroupsEditor.attach({
     if(posts!==state.posts){
       state.posts=posts;
       hideHover();renderPosts();renderGroupLinks();renderProperties();renderSummary();
-      const saved=persistProject();
-      if(saved==="full")toast("Группы света сохранены");
-      else if(saved==="noplan")toast("Группы сохранены. Скачайте проект с подложкой в файл.");
-      else toast("Группы применены. Скачайте проект в файл, чтобы сохранить правки.");
+      // renderPosts заменяет значки. Восстанавливаем отметки и цены всех связанных постов.
+      postCompare.render();
+      // persistProject сам сообщает об ошибках и сохранении без подложки.
+      Promise.resolve(persistProject()).then(result=>{
+        if(result==="full")toast("Группы света сохранены");
+      });
     }
     return true;
   }
@@ -5084,7 +5084,7 @@ const {warnWallMismatch}=EPRoomWalls.attach({state,notices,EPPosts,renderAll,ren
    на момент этого вызова ещё не инициализирован; makeDraggable зовёт его лишь при переносе (finishDrag),
    когда const уже готов, поэтому стрелка вычисляет ссылку в момент вызова, а не сборки ctx (TDZ нет). */
 const {makeDraggable,placePendingAtEvent,onSpaceKeydown,canvasPointer}=EPCanvasInput.attach({
-  $,adaptPostsForRoomChange,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySegmentWallToPosts,applySelectionClasses,applyView,beginGesture,
+  $,finishPostMove,addPending,addRoomLinePoint,addScalePoint,addWallPoint,applySelectionClasses,applyView,beginGesture,
   buildSpaceComponents,canvas,canvasScroll,clientToWorld,endGesture,ensureSelectTool,getRoomForPoint,hideHover,markCanvasUsed,
   tightestRoomAtPoint,refreshAfterRoomAssignments,removeEntity,renderAll,renderGroupLinks,renderProperties,
   renderRooms:()=>renderRooms(),renderSummary,scheduleSave,selectEntity,setTool,state,toast,uid,

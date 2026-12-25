@@ -175,7 +175,10 @@ function remapEdgeWallsByGeometry(oldPoly, rawEdgeWalls, newPoly, tol) {
       const dMid = pointToSegmentDist(nMid, oa, ob);
       const oMid = { x: (oa.x + ob.x) / 2, y: (oa.y + ob.y) / 2 };
       const dRev = pointToSegmentDist(oMid, na, nb);
-      const d = Math.max(dMid, dRev);
+      // После пересборки разметки короткая часть старой стены может не
+      // содержать её середину. Оба конца должны лежать на исходном отрезке.
+      const contained = pointToSegmentDist(na, oa, ob) < 1e-5 && pointToSegmentDist(nb, oa, ob) < 1e-5;
+      const d = contained ? 0 : Math.max(dMid, dRev);
       if (d <= maxDist && d < bestScore) {
         bestScore = d;
         bestType = ew[oi];

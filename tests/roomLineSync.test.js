@@ -113,3 +113,43 @@ test("обрезанный контур отличаем от комнаты б�
   assert.equal(linked(polygon,[{a:p(30,0),b:p(40,0)}]),false);
   assert.equal(linked(polygon,[{a:p(-5,0),b:p(15,0)}]),true);
 });
+
+test("Тип стены переезжает вместе с общим углом, включая соседний контур",()=>{
+  const a=[p(0,0),p(400,0),p(400,300),p(0,300)];
+  const b=[p(400,0),p(600,0),p(600,300),p(400,300)];
+  const rooms=freeze([{...room("a",a),edgeWalls:{0:"hollow",1:"solid"}},{...room("b",b),edgeWalls:{3:"hollow"}}]);
+  const after=[a[0],p(460,-45),a[2],a[3]];
+  const r=sync(rooms,outline(a),"a",a,after);
+  assert.ok(r.synced);
+  assert.deepEqual(r.rooms[0].edgeWalls,{0:"hollow",1:"solid"});
+  assert.deepEqual(r.rooms[1].edgeWalls,{3:"hollow"});
+  assert.deepEqual(r.rooms[1].polygon[0],after[1]);
+});
+test("Разрез общей стены сохраняет материал обеих частей с каждой стороны и после удаления вершины",()=>{
+  const a=[p(0,0),p(400,0),p(400,300),p(0,300)],b=[p(400,0),p(600,0),p(600,300),p(400,300)];
+  const rooms=freeze([{...room("a",a),edgeWalls:{1:"hollow",2:"solid"}},{...room("b",b),edgeWalls:{3:"solid"}}]);
+  const after=[a[0],a[1],p(400,40),a[2],a[3]];
+  const r=sync(rooms,outline(a),"a",a,after);
+  assert.ok(r.synced);
+  assert.deepEqual(r.rooms[0].edgeWalls,{1:"hollow",2:"hollow",3:"solid"});
+  assert.deepEqual(r.rooms[1].edgeWalls,{3:"solid",4:"solid"});
+  const back=sync(r.rooms,r.lines,"a",after,a);
+  assert.ok(back.synced);
+  assert.deepEqual(back.rooms.map(x=>x.edgeWalls),rooms.map(x=>x.edgeWalls));
+});
+test("При восстановлении узлов в прямой стене соседа все её части наследуют его материал",()=>{
+  const b=[p(10,-10),p(20,-10),p(20,20),p(10,20)];
+  const r=sync([room("a"),{...room("b",b),edgeWalls:{3:"hollow"}}],outline(),"a",polygon,[p(0,0),p(12,0),p(10,10),p(0,10)]);
+  assert.ok(r.synced);
+  assert.deepEqual(r.rooms[1].edgeWalls,{3:"hollow",4:"hollow",5:"hollow"});
+});
+
+test("Замыкающая сторона при вставке в начало и конфликт материалов при удалении",()=>{
+  const a={...room("a"),edgeWalls:{0:"solid",3:"hollow"}};
+  const after=[p(0,5),...polygon];
+  const r=sync([a],outline(),"a",polygon,after);
+  assert.deepEqual(r.rooms[0].edgeWalls,{0:"hollow",1:"solid",4:"hollow"});
+  r.rooms[0].edgeWalls[0]="solid";
+  const back=sync(r.rooms,r.lines,"a",after,polygon);
+  assert.deepEqual(back.rooms[0].edgeWalls,{0:"solid"});
+});

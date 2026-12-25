@@ -281,13 +281,10 @@ function commitLineEdit(room,next){
   next.rooms.forEach((r,i)=>{
     const original=state.rooms[i];
     if(original.polygon===r.polygon)return;
-    const prevPoly=original.polygon;
     original.polygon=r.polygon;
-    if(original.edgeWalls&&typeof EPWallSegments!=="undefined"&&EPWallSegments){
-      const remapped=EPWallSegments.remapEdgeWallsByGeometry(prevPoly,original.edgeWalls,r.polygon);
-      if(remapped)original.edgeWalls=remapped;
-      else delete original.edgeWalls;
-    }
+    // sync знает, какие стороны сдвинуты, разделены или объединены.
+    if(r.edgeWalls)original.edgeWalls=r.edgeWalls;
+    else delete original.edgeWalls;
     markRoomEdited(original);
     if(original!==room)changed.push(original);
   });
