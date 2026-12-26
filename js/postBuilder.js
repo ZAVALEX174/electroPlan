@@ -36,7 +36,7 @@ function attach(ctx){
 const {
   $,STANDARD_GENITIVE,STANDARD_LABEL,WALL_STEP_LABEL,askWallScope,assembledPostHtml,
   backlightCatalogOptions,backlightRowSummary,bindProductPictureFallbacks,buildPostSheet,byKind,canvas,
-  compatibleMechanisms,controlPlaceKind,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
+  compatibleMechanisms,controlPlaceKind,defaultPostName,displayCurrency,displayRate,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
   frameFacingHintText,frameFacingLabels,frameFacingList,frameFacingSelectionLabels,frameOptions,frameProduct,
   frameSlotCount,frameSlotOptions,innardsEmptyText,installSheetOptions,isBareMechanism,isControlPlaceItem,keySlotKind,
   lightingFor,lightingHtml,lightingRowSummary,lightingRowsFor,mechanismModulesTotal,mechanismSpan,
@@ -1050,11 +1050,20 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
   const finishWarnHtml=finishWarnData
     ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
     :"";
+  const formatBareDupExtra=data=>{
+    if(!data||!data.hasDuplicate)return "";
+    if(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.extraShown==="function"
+      &&typeof displayRate==="function"&&typeof displayCurrency==="function"&&typeof moneyShown==="function"){
+      const v=EPBareDuplicate.extraShown(data.duplicates,{rate:displayRate(),currency:displayCurrency(),EPEstimate:typeof EPEstimate!=="undefined"?EPEstimate:null});
+      if(v>0)return ` (+${esc(moneyShown(v))})`;
+    }
+    return data.extraEur>0?` (+${esc(money(data.extraEur))})`:"";
+  };
   const bareDupData=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzePost==="function")
     ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
     : {hasDuplicate:false};
   const bareDupHtml=bareDupData.hasDuplicate
-    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${bareDupData.extraEur>0?` (+${esc(money(bareDupData.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${formatBareDupExtra(bareDupData)}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
     : "";
   const mechNoticeHtml=placedDiscontinued.length
     ?`<div class="builder-notice" role="status"><strong>Механизм снят с производства</strong><span>${esc(placedDiscontinued.map(m=>m.code||"без артикула").join(", "))} — больше не выпускается и новым постам не предлагается. В этом посте механизм оставлен — смета считается по нему.</span></div>`
@@ -1088,7 +1097,7 @@ function renderBuilderMechsMode(allFrames,allMechanisms){
       ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
       : {hasDuplicate:false};
     const bareDupNoFrameHtml=bareDupNoFrame.hasDuplicate
-      ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupNoFrame.reason)}${bareDupNoFrame.extraEur>0?` (+${esc(money(bareDupNoFrame.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+      ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupNoFrame.reason)}${formatBareDupExtra(bareDupNoFrame)}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
       : "";
     const err=finishWarnHtml+bareDupNoFrameHtml+noFrameHtml+mechNoticeHtml+missingMechErrorHtml;
     builderCtx=poolEmpty
@@ -1504,11 +1513,20 @@ function renderBuilder(){
   const finishWarnHtml=finishWarnData
     ?`<div class="builder-notice builder-finish-warn" role="status"><strong>Требует внимания — отделка комнаты</strong><span>${(Array.isArray(finishWarnData.reasons)&&finishWarnData.reasons.length?finishWarnData.reasons:[finishWarnData.summary||"Не удалось подобрать отделку комнаты"]).map(r=>esc(r)).join(" · ")}</span></div>`
     :"";
+  const formatBareDupExtra=data=>{
+    if(!data||!data.hasDuplicate)return "";
+    if(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.extraShown==="function"
+      &&typeof displayRate==="function"&&typeof displayCurrency==="function"&&typeof moneyShown==="function"){
+      const v=EPBareDuplicate.extraShown(data.duplicates,{rate:displayRate(),currency:displayCurrency(),EPEstimate:typeof EPEstimate!=="undefined"?EPEstimate:null});
+      if(v>0)return ` (+${esc(moneyShown(v))})`;
+    }
+    return data.extraEur>0?` (+${esc(money(data.extraEur))})`:"";
+  };
   const bareDupData=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.analyzePost==="function")
     ? EPBareDuplicate.analyzePost(draft,{product,lightingRows:lightingRowsFor(draft,light)})
     : {hasDuplicate:false};
   const bareDupHtml=bareDupData.hasDuplicate
-    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${bareDupData.extraEur>0?` (+${esc(money(bareDupData.extraEur))})`:""}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
+    ? `<div class="builder-notice builder-finish-warn" role="alert"><strong>Возможна двойная оплата голого механизма</strong><span>${esc(bareDupData.reason)}${formatBareDupExtra(bareDupData)}</span><div style="margin-top:6px"><button type="button" class="btn small" id="builderStripBareDupBtn">Убрать лишние голые механизмы</button></div></div>`
     : "";
   const frameNoticeHtml=frameDiscontinued
     ?`<div class="builder-notice" role="status"><strong>Накладка снята с производства</strong><span>Артикул ${esc(selectedFrame.code||"")} больше не выпускается и новым постам не предлагается. В этом посте накладка оставлена: изделие могло быть заложено в проект до снятия и физически существует — смета считается по ней. При желании выберите замену в поле «Накладка».</span></div>`

@@ -219,26 +219,64 @@ function filterProjectResult(result, allowedKeys) {
   return { posts: filtered, totalExtraEur };
 }
 
+/* Единое правило (В26) подсчёта суммы переплаты в валюте показа:
+   каждый дублирующий механизм округляется поштучно через EPEstimate.shownSum,
+   чтобы сумма переплаты в предупреждении совпадала со снижением сметы до рубля/копейки. */
+function estimateApi(deps) {
+  if (deps && deps.EPEstimate) return deps.EPEstimate;
+  if (typeof window !== "undefined" && window.EPEstimate) return window.EPEstimate;
+  if (typeof require !== "undefined") {
+    try { return require("./estimate.js"); } catch (_) { return null; }
+  }
+  return null;
+}
+
+function extraShown(duplicates, deps) {
+  const list = Array.isArray(duplicates) ? duplicates : [];
+  if (!list.length) return 0;
+  const items = list.map(d => ({ price: Number(d && d.price) || 0, count: 1 }));
+  const d = deps || {};
+  if (typeof d.shownSum === "function") return Number(d.shownSum(items)) || 0;
+  const est = estimateApi(d);
+  if (est && typeof est.shownSum === "function" && (d.rate != null || d.currency != null)) {
+    return est.shownSum(items, d.rate, d.currency);
+  }
+  return round2(items.reduce((sum, it) => sum + it.price, 0));
+}
+
 /* Единый HTML-блок предупреждения для панели сметы, конструктора, КП и листа монтажника. */
 function buildHtml(result, deps) {
   if (!result || !Array.isArray(result.posts) || !result.posts.length) return "";
   const d = deps || {};
   const esc = typeof d.esc === "function" ? d.esc : (v => String(v == null ? "" : v));
+  const useShown = typeof d.moneyShown === "function" && (typeof d.shownSum === "function" || d.rate != null || d.currency != null);
   const money = typeof d.money === "function" ? d.money : (n => `${Number(n || 0).toFixed(2)} €`);
+  const formatDups = (dups, fallbackEur) => {
+    if (useShown) {
+      const val = extraShown(dups, d);
+      return val > 0 ? d.moneyShown(val) : "";
+    }
+    return fallbackEur > 0 ? money(fallbackEur) : "";
+  };
   const showPrices = d.showPrices !== false;
   const showArticles = d.showArticles !== false;
 
+  const allDups = [];
   const lines = result.posts.map(h => {
+    const dups = (h.analysis && Array.isArray(h.analysis.duplicates)) ? h.analysis.duplicates : [];
+    dups.forEach(item => allDups.push(item));
     const label = h.postNumber != null ? `Пост №${h.postNumber}` : (h.postName || "Пост");
-    const itemsText = h.analysis.duplicates.map(dup => {
+    const itemsText = dups.map(dup => {
       if (!showArticles) return dup.name || "голый механизм";
       return dup.code ? `${dup.code}${dup.name ? " — " + dup.name : ""}` : (dup.name || "голый механизм");
     }).join("; ");
-    const priceSuffix = showPrices && h.analysis.extraEur > 0 ? ` (+${money(h.analysis.extraEur)})` : "";
+    const formatted = showPrices ? formatDups(dups, h.analysis ? h.analysis.extraEur : 0) : "";
+    const priceSuffix = formatted ? ` (+${formatted})` : "";
     return `<div style="margin-top:4px">${esc(label)}: ${esc(itemsText)}${esc(priceSuffix)}</div>`;
   }).join("");
 
-  const totalSuffix = showPrices && result.totalExtraEur > 0 ? ` — возможная переплата ${esc(money(result.totalExtraEur))}` : "";
+  const totalFormatted = showPrices ? formatDups(allDups, result.totalExtraEur) : "";
+  const totalSuffix = totalFormatted ? ` — возможная переплата ${esc(totalFormatted)}` : "";
   return `<div class="bare-dup-warning" style="margin:10px 0;padding:9px 11px;border:1px solid #f0c2c2;border-radius:10px;background:#fef2f2;font-family:Arial,sans-serif;font-size:10px;color:#8a2f2f">`
     + `<b>Возможна двойная оплата голого механизма рядом с клавишей${totalSuffix}</b>`
     + lines
@@ -246,7 +284,7 @@ function buildHtml(result, deps) {
     + `</div>`;
 }
 
-const api = { analyzePost, stripDuplicates, analyzeProject, filterProjectResult, buildHtml };
+const api = { analyzePost, stripDuplicates, analyzeProject, filterProjectResult, extraShown, buildHtml };
 if (typeof window !== "undefined") window.EPBareDuplicate = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

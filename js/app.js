@@ -1591,7 +1591,13 @@ function renderProperties(){
     const compareRow=hasCompare?`<div class="property-compare-actions"><button class="btn ghost small" id="pinPostBtn" type="button" title="Закрепить или снять карточку для сравнения (или Shift+клик по посту)">${pinned?"Открепить":"Закрепить"}</button>${relatedIds.length>1?`<button class="btn ghost small" id="compareRelatedBtn" type="button" title="Закрепить карточки всех постов этой проходной группы">Сравнить связанные (${relatedIds.length})</button>`:""}</div>`:"";
     const bareDup=typeof bareDuplicateForPost==="function"?bareDuplicateForPost(p,light):{hasDuplicate:false};
     const warnReasons=p.finishWarning?(Array.isArray(p.finishWarning.reasons)&&p.finishWarning.reasons.length?p.finishWarning.reasons:[p.finishWarning.summary||"Не удалось подобрать отделку комнаты"]):[];
-    if(bareDup.hasDuplicate)warnReasons.push(bareDup.reason+(bareDup.extraEur>0?` (+${money(bareDup.extraEur)})`:""));
+    if(bareDup.hasDuplicate){
+      const extraSum=(typeof EPBareDuplicate!=="undefined"&&EPBareDuplicate&&typeof EPBareDuplicate.extraShown==="function")
+        ?EPBareDuplicate.extraShown(bareDup.duplicates,{rate:displayRate(),currency:displayCurrency(),EPEstimate})
+        :0;
+      const extraText=extraSum>0?` (+${moneyShown(extraSum)})`:(bareDup.extraEur>0?` (+${money(bareDup.extraEur)})`:"");
+      warnReasons.push(bareDup.reason+extraText);
+    }
     const finishWarnHtml=warnReasons.length
       ?`<div class="finish-warn-box" role="alert"><strong>Требует внимания</strong><ul>${warnReasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul><div style="display:flex;gap:6px;flex-wrap:wrap">${bareDup.hasDuplicate?`<button type="button" class="btn small finish-warn-fix" id="stripBareDupBtn">Убрать лишний голый механизм</button>`:""}<button type="button" class="btn small finish-warn-fix" id="fixFinishWarnBtn">Исправить в конструкторе</button></div></div>`
       :"";
@@ -2144,7 +2150,8 @@ function ambiguityHtml(light,options){
 function bareDuplicateHtml(light,options){
   if(!light||!light.bareDuplicates||typeof EPBareDuplicate==="undefined"||!EPBareDuplicate||typeof EPBareDuplicate.buildHtml!=="function")return"";
   return EPBareDuplicate.buildHtml(light.bareDuplicates,{
-    esc,money,
+    esc,money,moneyShown,
+    shownSum:items=>EPEstimate.shownSum(items,displayRate(),displayCurrency()),
     showPrices:options?.prices!==false,
     showArticles:options?.articles!==false
   });
@@ -3321,23 +3328,61 @@ function projectSnapshot(){
 }
 /* План может не влезть в LocalStorage (лимит ~5 МБ). Тогда сохраняем всё остальное,
    пометив, что чертёж придётся загрузить заново, — это лучше полной потери работы. */
+// Предупреждение о незаписанных правках не зависит от видимости баннера.
+let incompleteSave=false;
+function setStorageStatus(mode,restored=false){
+  incompleteSave=!restored&&(mode==="failed"||mode==="noplan");
+  if(typeof EPStorageHealth==="undefined"||!EPStorageHealth||typeof $!=="function")return;
+  const node=$("storageStatus");
+  if(!node)return;
+  EPStorageHealth.render(node,mode,{
+    esc,
+    onDownload:()=>{const b=$("downloadProjectBtn");if(b)b.click();}
+  });
+}
 function persistProject(){
+  if(typeof _saveTimer!=="undefined"&&_saveTimer){clearTimeout(_saveTimer);_saveTimer=null;}
   const snap=projectSnapshot();
   captureHistory(snap);   /* прямые сохранения (перенос, правка поста, поворот, очистка) — тоже шаги */
+  const mark=m=>{if(typeof setStorageStatus==="function")setStorageStatus(m);};
   try{
     const saved=ProjectStore.save(snap);
-    if(saved?.then)return saved.then(ok=>ok===false?null:"full",()=>{
+    if(saved?.then)return saved.then(ok=>{
+      if(ok===false)return null;
+      mark("ok");
+      return "full";
+    },()=>{
+      mark("failed");
       toast("Не удалось сохранить в браузере. Скачайте проект в файл.");return null;
     });
+    mark("ok");
     return "full";
   }
   catch(e){
+    const isQuota=!!(e&&(e.name==="QuotaExceededError"||e.code===22||e.code===1014));
+    if(!isQuota){
+      console.error(e);
+      mark("failed");
+      toast("Не удалось сохранить в браузере. Скачайте проект в файл.");
+      return null;
+    }
     if(snap.floors?.length || (snap.catalogSnapshot && snap.plan)){
+      mark("failed");
       toast("Не хватает места для сохранения проекта с чертежом и прайсом. Скачайте проект в файл.");
       return null;
     }
-    try{ProjectStore.save(Object.assign({},snap,{plan:null,planTooBig:true}));return "noplan"}
-    catch(e2){console.error(e2);return null}
+    try{
+      ProjectStore.save(Object.assign({},snap,{plan:null,planTooBig:true}));
+      mark("noplan");
+      toast("Чертёж не поместился в память браузера — сохранены посты и комнаты. Скачайте проект в файл.");
+      return "noplan";
+    }
+    catch(e2){
+      console.error(e2);
+      mark("failed");
+      toast("Не удалось сохранить в браузере. Скачайте проект в файл.");
+      return null;
+    }
   }
 }
 /* var, а не let: init() вызывается выше по файлу, чем это объявление, и обращение
@@ -3353,7 +3398,13 @@ function scheduleSave(){
      (зум, выделение, клик по пустому) шага не создают. */
   captureHistory();
   clearTimeout(_saveTimer);
-  _saveTimer=setTimeout(persistProject,EPConfig.autosaveDelay);   /* задержка — из EPConfig (было 700 мс) */
+  _saveTimer=setTimeout(()=>{_saveTimer=null;persistProject()},EPConfig.autosaveDelay);   /* задержка — из EPConfig (было 700 мс) */
+}
+function flushPendingSave(){
+  if(!_autosaveOn||_applyingSnapshot||!_saveTimer)return;
+  clearTimeout(_saveTimer);
+  _saveTimer=null;
+  persistProject();
 }
 /* ---- Отмена/Возврат изменений плана (Б4, ч.А) ----
    Стек истории — чистый EPHistory (лимит, сброс «Вернуть», amend, ключ сравнения без производных
@@ -3525,9 +3576,8 @@ function redoPlan(){
 function saveProject(){
   const r=persistProject();
   if(r?.then){r.then(result=>{if(result)toast("Проект сохранён в браузере")});return}
-  toast(r==="full"?"Проект сохранён в браузере"
-    :r?"Проект сохранён, но план не поместился — загрузите его заново после перезагрузки"
-    :"Не удалось сохранить: в браузере кончилось место");
+  if(r==="full")toast("Проект сохранён в браузере");
+  else if(r)toast("Проект сохранён, но план не поместился — загрузите его заново после перезагрузки");
 }
 /* МИГРАЦИЯ ОСИРОТЕВШИХ ГРУПП СВЕТА при открытии проекта. Правило одно и то же на всё
    приложение — EPBuilderSlots.fromPost (там же под тестом): группа остаётся только на клавише,
@@ -3691,6 +3741,7 @@ async function restoreProject(){
     updatePlanUi();
   }
   if(state.planLoaded||state.devices.length||state.posts.length||state.rooms.length||state.walls.length)markCanvasUsed();
+  if(typeof setStorageStatus==="function")setStorageStatus(p.planTooBig?"noplan":"ok",true);
   return p;
 }
 /* Реквизиты документа (PLAN 5): поля панели «Реквизиты КП». Хранятся в проекте
@@ -5041,7 +5092,7 @@ const {buildPostSheet,openInstallSheet}=EPDocs.attach({
 const {openPostBuilder,renderPostSlotCountSelect,requestClosePostBuilder,builderRoomFilter}=EPPostBuilder.attach({
   $,STANDARD_GENITIVE,STANDARD_LABEL,WALL_STEP_LABEL,askWallScope,assembledPostHtml:builderAssembledPostHtml,
   backlightCatalogOptions,backlightRowSummary,bindProductPictureFallbacks,buildPostSheet,byKind,canvas,
-  compatibleMechanisms,controlPlaceKind,defaultPostName,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
+  compatibleMechanisms,controlPlaceKind,defaultPostName,displayCurrency,displayRate,enhancePicker,esc,findByExactCode,frameFacingEmptyText,
   frameFacingHintText,frameFacingLabels,frameFacingList,frameFacingSelectionLabels,frameOptions,frameProduct,
   frameSlotCount,frameSlotOptions,innardsEmptyText,installSheetOptions,isBareMechanism,isControlPlaceItem,keySlotKind,
   lightingFor,lightingHtml,lightingRowSummary,lightingRowsFor,mechanismModulesTotal,mechanismSpan,spanForFrame,
@@ -5131,7 +5182,13 @@ const {renderRooms,relabelContourRooms,updateRoomLabelText,tryDeleteSelectedVert
    пишем в тот же ключ (в прототипе DataService.mock держит шаблоны там). */
 const {setCleanBaseline}=EPProjectFile.attach({
   $,projectSnapshot,loadProject:loadProjectIntoUi,docHeader,toast,
-  beforeOpen:()=>{flushPendingRoomBuild();clearTimeout(_saveTimer)},
+  beforeOpen:()=>{
+    flushPendingRoomBuild();
+    if(!_saveTimer)return;
+    clearTimeout(_saveTimer);_saveTimer=null;
+    return scheduleSave;
+  },
+  onCleared:()=>{incompleteSave=false;},
   readTemplates:()=>state.templates,
   writeTemplates:list=>{try{localStorage.setItem("ep_post_templates",JSON.stringify(list))}catch(e){/* квота */}}
 });
@@ -5203,5 +5260,18 @@ const floorUI=EPFloors.attach({$,state,canvas,canvasScroll,clientToWorld,setView
     renderAll();renderProperties();renderSummary();persistProject()}
 });
 new ResizeObserver(applyGridStyle).observe(canvasScroll);
+if(typeof window!=="undefined"&&window.addEventListener){
+  window.addEventListener("beforeunload",e=>{
+    flushPendingSave();
+    if(incompleteSave||ProjectStore.isPending()){
+      e.preventDefault();
+      e.returnValue="";
+    }
+  });
+  window.addEventListener("pagehide",flushPendingSave);
+}
+if(typeof document!=="undefined"&&document.addEventListener){
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushPendingSave()});
+}
 init().catch(e=>reportFailure("Инициализация не завершилась:",e));
 })();

@@ -188,3 +188,43 @@ test("Блок 6 · аудит каталога: 20060.N не участвует
   );
   assert.deepEqual(Array.from(nonArkeMetallic, m => m.code), ["02970.M"]);
 });
+
+test("Блок 6 · Д4 (аудит): сумма переплаты в RUB считается поштучно (EPEstimate.shownSum) и совпадает со сметой при >=2 дублях", () => {
+  const EPEstimate = require("../js/estimate.js");
+  const rate = 90.8136 * 1.03; // курс Манхэттена + 3% наценка = 93.538008
+  const flatMech = byCode("22104"); // 52.26 € -> ceil(52.26 * 93.538008) = 4889 ₽
+  assert.equal(EPEstimate.roundShown(flatMech.price * rate, "RUB", "up"), 4889);
+  // Два дубля 22104 в смете дают 2 × 4889 = 9778 ₽ (а не ceil(104.52 * 93.538008) = 9777 ₽!)
+  const expectedTwoRub = EPEstimate.shownSum([
+    { price: flatMech.price, count: 1 },
+    { price: flatMech.price, count: 1 }
+  ], rate, "RUB");
+  assert.equal(expectedTwoRub, 9778);
+  assert.notEqual(EPEstimate.roundShown(flatMech.price * 2 * rate, "RUB", "up"), expectedTwoRub,
+    "контроль не-тавтологии: прямое умножение суммы евро даёт 9777 ≠ 9778 ₽");
+
+  assert.equal(typeof EPBareDuplicate.extraShown, "function", "EPBareDuplicate обязан экспортировать extraShown()");
+  const dups = [
+    { index: 1, id: flatMech.id, code: flatMech.code, name: flatMech.name, price: flatMech.price, exact: true },
+    { index: 2, id: flatMech.id, code: flatMech.code, name: flatMech.name, price: flatMech.price, exact: true }
+  ];
+  assert.equal(EPBareDuplicate.extraShown(dups, { rate, currency: "RUB", EPEstimate }), 9778);
+
+  const projResult = {
+    posts: [
+      { postKey: "p:1", postId: "1", postNumber: 1, postName: "Пост 1", analysis: { hasDuplicate: true, duplicates: [dups[0]], extraEur: flatMech.price } },
+      { postKey: "p:2", postId: "2", postNumber: 2, postName: "Пост 2", analysis: { hasDuplicate: true, duplicates: [dups[1]], extraEur: flatMech.price } }
+    ],
+    totalExtraEur: Math.round(flatMech.price * 2 * 100) / 100
+  };
+  const fmtRub = n => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
+  const html = EPBareDuplicate.buildHtml(projResult, {
+    esc: s => String(s),
+    moneyShown: fmtRub,
+    shownSum: items => EPEstimate.shownSum(items, rate, "RUB"),
+    showPrices: true,
+    showArticles: true
+  });
+  assert.ok(html.includes(fmtRub(9778)), `итоговая переплата обязана быть ${fmtRub(9778)}, получено: ${html}`);
+  assert.ok(!html.includes(fmtRub(9777)), "не должно быть заниженной на 1 ₽ суммы 9 777 ₽");
+});

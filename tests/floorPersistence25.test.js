@@ -243,6 +243,21 @@ test("1. startNew ждёт удаления записи из IndexedDB пере
   await wait(60);
   assert.equal(stuckSession.state.reloadCalls, 1, "при зависшем indexedDB.open() срабатывает таймаут и reload()");
 
+  // Очистка отклонена: остаёмся на проекте и разрешаем повторную попытку.
+  let attempts=0,resumed=0;
+  const denied=mountProjectFile({
+    store:{clear:()=>++attempts>1?undefined:false},localStorage,records,
+    beforeOpen:()=>()=>{resumed++}
+  });
+  denied.attached.setCleanBaseline(bigProject);
+  denied.dom.els.newProjectBtn.onclick();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(denied.state.reloadCalls,0);
+  assert.equal(resumed,1);
+  denied.dom.els.newProjectBtn.onclick();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(denied.state.reloadCalls,1);
+
   // 1d. Приватный режим: localStorage.getItem / removeItem бросают SecurityError — ProjectStore.clear() не падает.
   const secErr = () => Object.assign(new Error("Access denied"), { name: "SecurityError" });
   const secCtx1 = {
@@ -557,4 +572,248 @@ test("4. undoPlan / redoPlan через applyPlanSnapshot восстанавли
   assert.equal(calls.floorRender, 2);
   assert.equal(calls.summary, 2);
   assert.equal(calls.persist, 2);
+});
+
+/* =========================================================================
+   5. Большая одиночная подложка (floors: []) уходит в IndexedDB;
+      постоянный статус хранения (EPStorageHealth) и SecurityError
+   ========================================================================= */
+test("5. Одиночный проект с большой подложкой (> лимита localStorage) сохраняется в IndexedDB без потери чертежа", async () => {
+  const { store, records, values } = makeStoreFixture({ limit: 300, delay: 10 });
+  const statuses = [];
+  const toasts = [];
+  const snap = {
+    name: "Один большой план",
+    plan: BIG_PLAN,
+    floors: [],
+    posts: [{ id: "p1", number: 1, x: 50, y: 50 }]
+  };
+  const persistProject = stand.run("persistProject", {
+    projectSnapshot: () => snap,
+    captureHistory: () => {},
+    ProjectStore: store,
+    toast: msg => toasts.push(msg),
+    setStorageStatus: mode => statuses.push(mode),
+    console
+  });
+  const res = await persistProject();
+  assert.equal(res, "full");
+  assert.equal(records.size, 1, "большой одноэтажный проект обязан уйти в IndexedDB");
+  assert.match(values.get(store.key), /electroplan-indexeddb-v1/);
+  assert.deepEqual(statuses, ["ok"]);
+  assert.equal(toasts.length, 0);
+  const loaded = await store.load();
+  assert.equal(loaded.plan, BIG_PLAN);
+  assert.equal(loaded.planTooBig, undefined);
+});
+
+test("6. Полный отказ хранилища (SecurityError / без IndexedDB) показывает постоянный статус и тост, успех снимает баннер", async () => {
+  const EPStorageHealth = require("../js/storageHealth.js");
+  assert.equal(EPStorageHealth.statusFor("ok").visible, false);
+  assert.equal(EPStorageHealth.statusFor("noplan").severity, "warn");
+  assert.equal(EPStorageHealth.statusFor("failed").severity, "error");
+
+  // 6а: SecurityError в localStorage не падает молча — ставит failed и показывает тост
+  const secErr = Object.assign(new Error("blocked"), { name: "SecurityError" });
+  const secLocal = {
+    getItem() { throw secErr; },
+    setItem() { throw secErr; },
+    removeItem() { throw secErr; }
+  };
+  const secWin = { indexedDB: undefined, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../js/store.js"), "utf8"), { window: secWin, localStorage: secLocal, console });
+  const statuses = [];
+  const toasts = [];
+  const persistSec = stand.run("persistProject", {
+    projectSnapshot: () => ({ name: "Приватный режим", plan: PLAN_1, floors: [] }),
+    captureHistory: () => {},
+    ProjectStore: secWin.ProjectStore,
+    toast: msg => toasts.push(msg),
+    setStorageStatus: mode => statuses.push(mode),
+    console: { error() {} }
+  });
+  assert.equal(persistSec(), null);
+  assert.deepEqual(statuses, ["failed"]);
+  assert.ok(toasts.length >= 1 && /Скачайте проект в файл/.test(toasts[0]));
+
+  // 6б: без IndexedDB и при переполнении localStorage — сохранение без плана (noplan) + предупреждение
+  const quotaErr = Object.assign(new Error("quota"), { name: "QuotaExceededError" });
+  const vals = new Map();
+  const noIdbLocal = {
+    getItem: k => vals.get(k) || null,
+    setItem(k, v) { if (v.length > 300) throw quotaErr; vals.set(k, v); },
+    removeItem: k => vals.delete(k)
+  };
+  const noIdbWin = { indexedDB: undefined, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../js/store.js"), "utf8"), { window: noIdbWin, localStorage: noIdbLocal, console });
+  const statuses2 = [];
+  const toasts2 = [];
+  const persistNoIdb = stand.run("persistProject", {
+    projectSnapshot: () => ({ name: "Без IDB", plan: BIG_PLAN, floors: [] }),
+    captureHistory: () => {},
+    ProjectStore: noIdbWin.ProjectStore,
+    toast: msg => toasts2.push(msg),
+    setStorageStatus: mode => statuses2.push(mode),
+    console
+  });
+  assert.equal(persistNoIdb(), "noplan");
+  assert.deepEqual(statuses2, ["noplan"]);
+  assert.ok(toasts2.length === 1 && /Чертёж не поместился/.test(toasts2[0]));
+  const savedNoPlan = noIdbWin.ProjectStore.load();
+  assert.equal(savedNoPlan.plan, null);
+  assert.equal(savedNoPlan.planTooBig, true);
+});
+
+test("7. flushPendingSave немедленно сбрасывает висящий дебаунс автосейва и молчит, если таймера нет", () => {
+  let persisted = 0;
+  let cleared = 0;
+  const ctx = {
+    _autosaveOn: true,
+    _applyingSnapshot: false,
+    _saveTimer: 123,
+    EPHistory,
+    EPConfig: { historyLimit: 50 },
+    clearTimeout: id => { if (id === 123) cleared++; },
+    persistProject: () => { persisted++; }
+  };
+  vm.createContext(ctx);
+  const flush = vm.runInContext(stand.functionSource("flushPendingSave") + ";flushPendingSave;", ctx);
+  flush();
+  assert.equal(cleared, 1);
+  assert.equal(persisted, 1);
+  assert.equal(ctx._saveTimer, null);
+  // Повторный вызов без таймера — no-op (важно для pagehide после «Новый проект»)
+  flush();
+  assert.equal(persisted, 1);
+});
+
+test("8. Д1 (аудит 2.5): ProjectStore.isPending() истинно во время асинхронной записи в IDB и сбрасывается по завершении и clear()", async () => {
+  const { store } = makeStoreFixture({ limit: 300, delay: 25 });
+  assert.equal(typeof store.isPending, "function", "ProjectStore обязан экспортировать isPending()");
+  assert.equal(store.isPending(), false, "до старта записи pending === false");
+
+  // Малый проект (синхронный localStorage) — pending не поднимается
+  store.save({ name: "small" });
+  assert.equal(store.isPending(), false);
+
+  // Большой проект (асинхронный IndexedDB) — pending === true до завершения
+  const p = store.save({ name: "big", plan: BIG_PLAN });
+  assert.equal(store.isPending(), true, "во время идущей транзакции IDB isPending() обязан быть true");
+  await p;
+  assert.equal(store.isPending(), false, "после завершения записи isPending() возвращается в false");
+
+  // При clear() («Новый проект») pending сбрасывается, чтобы beforeunload не мешал reload()
+  const p2 = store.save({ name: "big2", plan: BIG_PLAN + "X" });
+  assert.equal(store.isPending(), true);
+  store.clear();
+  assert.equal(store.isPending(), false, "после clear() pending обязан сброситься в false");
+  await p2.catch(() => {});
+  assert.equal(store.isPending(), false);
+});
+
+test("9. Д2 (аудит 2.5): устаревшая упавшая запись в IDB не реджектит промис и не перетирает статус успешной новой записи", async () => {
+  const { store, control } = makeStoreFixture({ limit: 300, delay: 30 });
+  const statuses = [];
+  const toasts = [];
+  let snap = { name: "BigFailOld", plan: BIG_PLAN, floors: [] };
+  const persistProject = stand.run("persistProject", {
+    projectSnapshot: () => snap,
+    captureHistory: () => {},
+    ProjectStore: store,
+    toast: msg => toasts.push(msg),
+    setStorageStatus: mode => statuses.push(mode),
+    console
+  });
+
+  // Запись 1 уходит в IDB с failWrite=true (должна упасть через 30мс)
+  control.failWrite = true;
+  const oldSave = persistProject();
+
+  // Пока запись 1 ещё не упала (control.failWrite остаётся true!), запись 2 (малая) успешно сохраняется синхронно в localStorage
+  snap = { name: "SmallFreshOk", plan: null, floors: [] };
+  const freshRes = persistProject();
+  assert.equal(freshRes, "full");
+  assert.deepEqual(statuses, ["ok"]);
+
+  // Ждём завершения упавшей устаревшей записи 1: она НЕ должна перетереть статус на "failed" и шуметь тостом
+  const oldRes = await oldSave;
+  control.failWrite = false;
+  assert.equal(oldRes, null);
+  assert.deepEqual(statuses, ["ok"], "устаревший отказ IDB не должен затирать статус ok новой записи");
+  assert.equal(toasts.length, 0, "устаревший отказ IDB не должен показывать ложный тост ошибки");
+});
+
+test("10. Д3 (аудит 2.5): SecurityError при наличии floors/catalogSnapshot выдаёт ошибку доступа (не квоту прайса), а load() защищён от SecurityError", async () => {
+  const secErr = Object.assign(new Error("Access denied"), { name: "SecurityError" });
+  const secLocal = {
+    getItem() { throw secErr; },
+    setItem() { throw secErr; },
+    removeItem() { throw secErr; }
+  };
+  const secWin = { indexedDB: undefined, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../js/store.js"), "utf8"), { window: secWin, localStorage: secLocal, console });
+
+  const statuses = [];
+  const toasts = [];
+  const persistProject = stand.run("persistProject", {
+    projectSnapshot: () => ({
+      name: "FloorsInPrivateMode",
+      plan: PLAN_1,
+      catalogSnapshot: { v: 1 },
+      floors: [{ id: "floor-1", name: "Этаж 1" }]
+    }),
+    captureHistory: () => {},
+    ProjectStore: secWin.ProjectStore,
+    toast: msg => toasts.push(msg),
+    setStorageStatus: mode => statuses.push(mode),
+    console: { error() {} }
+  });
+  assert.equal(persistProject(), null);
+  assert.deepEqual(statuses, ["failed"]);
+  assert.equal(toasts.length, 1);
+  assert.doesNotMatch(toasts[0], /Не хватает места/, "при SecurityError не должно быть ложного сообщения о нехватке места");
+  assert.match(toasts[0], /Не удалось сохранить в браузере/);
+
+  // В ProjectStore.load() повторный getItem после IDB-чтения защищён от SecurityError
+  const { store, records, localStorage: ls, values } = makeStoreFixture({ limit: 300, delay: 10 });
+  await store.save({ name: "big", plan: BIG_PLAN });
+  assert.equal(records.size, 1);
+  let calls = 0;
+  const origGet = ls.getItem.bind(ls);
+  ls.getItem = k => {
+    calls++;
+    if (calls >= 2) throw secErr;
+    return origGet(k);
+  };
+  const loaded = await store.load();
+  assert.equal(loaded, null, "SecurityError во втором getItem внутри load() не должен ронять загрузку");
+  assert.ok(values.size >= 1);
+});
+
+test("11. Выход защищён при незавершённой записи, отказе и неполном сохранении", () => {
+  const src=fs.readFileSync(require.resolve("../js/app.js"),"utf8");
+  const handler=src.slice(src.indexOf('window.addEventListener("beforeunload"'),src.indexOf('window.addEventListener("pagehide"'));
+  let leave,pending=false,flush=()=>{};
+  const ctx={window:{addEventListener:(_,fn)=>{leave=fn}},ProjectStore:{isPending:()=>pending},
+    flushPendingSave:()=>flush(),incompleteSave:false};
+  const mark=vm.runInNewContext(stand.functionSource("setStorageStatus")+"\n"+handler+"\nsetStorageStatus",ctx);
+  function blocked(){
+    const event={preventDefault(){this.cancelled=true}};
+    leave(event);
+    return !!event.cancelled;
+  }
+  assert.equal(blocked(),false);
+  pending=true;
+  assert.equal(blocked(),true);
+  pending=false;
+  flush=()=>mark("failed");
+  assert.equal(blocked(),true,"синхронный отказ при закрытии");
+  flush=()=>{};
+  assert.equal(blocked(),true,"защита переживает завершение транзакции");
+  mark("ok");
+  assert.equal(blocked(),false);
+  mark("noplan");
+  assert.equal(blocked(),true);
+  mark("noplan",true);
+  assert.equal(blocked(),false,"при загрузке старого файла нет новой несохранённой подложки");
 });

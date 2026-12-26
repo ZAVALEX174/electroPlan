@@ -179,9 +179,12 @@ function attach(ctx) {
       try { parsed.project.floors=EPFloors.restore(parsed.project.floors); }
       catch { toast("Не удалось прочитать этажи. Текущий проект сохранён."); return; }
     }
-    ctx.beforeOpen?.();
+    const resumeSave = ctx.beforeOpen?.();
     try { if (await ProjectStore.save(parsed.project) === false) return; }
-    catch (e) { toast("Проект не поместился в память браузера. Файл остался без изменений."); return; }
+    catch (e) {
+      if (typeof resumeSave === "function") resumeSave();
+      toast("Проект не поместился в память браузера. Файл остался без изменений."); return;
+    }
     /* бланк: своё главнее (mergePrefs вернёт только недостающие на этом компьютере ключи) */
     api.mergePrefs(parsed.prefs, api.pickPrefs(k => EPPrefs.get(k))).forEach(([k, v]) => EPPrefs.set(k, v));
     const mergedTemplates = api.mergeTemplates(parsed.postTemplates, readTemplates());
@@ -220,19 +223,26 @@ function attach(ctx) {
   async function startNew() {
     if (startingNew) return;
     startingNew = true;
-    ctx.beforeOpen?.();
+    const resumeSave = ctx.beforeOpen?.();
     let timer = null;
     try {
       const pending = ProjectStore.clear();
+      if (pending === false) throw new Error("storage-clear-failed");
       if (pending && typeof pending.then === "function") {
         await Promise.race([
           pending,
           new Promise(resolve => { timer = setTimeout(resolve, ctx.clearTimeoutMs || 1500); })
         ]);
       }
-    } catch (e) {} finally {
+    } catch (e) {
+      startingNew = false;
+      if (typeof resumeSave === "function") resumeSave();
+      toast("Не удалось очистить хранилище браузера. Текущий проект оставлен открытым.");
+      return;
+    } finally {
       if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
     }
+    ctx.onCleared?.();
     location.reload();
   }
   function newProject() {

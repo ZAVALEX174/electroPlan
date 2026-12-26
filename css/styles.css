@@ -185,6 +185,11 @@ input[type=checkbox],input[type=radio]{width:auto;flex:none;margin:0;padding:0;b
 .canvas-footer{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:0 11px 7px;border-top:1px solid var(--line);background:rgba(255,255,255,.92);color:var(--muted);font-size:11px}
 /* Предупреждение остаётся под планом и не делит DOM-узел с подсказками инструментов #status. */
 .canvas-orphan-status{padding:7px 9px;border-radius:8px;line-height:1.4;color:#8a4a12;background:#fdf1e2;border:1px solid #f0cfa2}
+.canvas-storage-status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;line-height:1.4;font-size:12px}
+.canvas-storage-status[hidden]{display:none}
+.canvas-storage-status.is-warn{color:#7a5a12;background:#fdf6e8;border:1px solid #e6cfa0}
+.canvas-storage-status.is-error{color:#8a2f2f;background:#fef2f2;border:1px solid #f0c2c2}
+.canvas-storage-btn{flex:0 0 auto;white-space:nowrap}
 .icon-btn,.zoom-value{height:30px;border:1px solid transparent;background:none;color:var(--text)}
 .icon-btn{width:30px;display:grid;place-items:center;border-radius:7px}
 .icon-btn:hover{background:#fff;border-color:var(--line)}

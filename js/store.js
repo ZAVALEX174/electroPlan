@@ -1,10 +1,11 @@
-/* Текущий проект. Одиночные проекты сохраняются синхронно в localStorage.
-   Большие многоэтажные проекты целиком уходят в IndexedDB, localStorage хранит маркер.
+/* Текущий проект. Небольшие проекты сохраняются синхронно в localStorage.
+   Большие проекты (многоэтажные и одиночные с тяжёлыми подложками) при переполнении
+   localStorage целиком уходят в IndexedDB, localStorage хранит короткий маркер.
    Старое сохранение остаётся доступным до успешной записи и переключения маркера. */
 (() => {
 "use strict";
 const MARKER="electroplan-indexeddb-v1",DB="electroplan-projects",TABLE="projects";
-let revision=0,serial=0,opening=null;
+let revision=0,serial=0,opening=null,pendingRevision=null;
 const prefix=Date.now().toString(36)+"_"+Math.random().toString(36).slice(2);
 function marker(raw){
   try{const p=JSON.parse(raw||"null");return p&&p.storage===MARKER&&typeof p.token==="string"?p:null}catch{return null}
@@ -42,23 +43,36 @@ function quota(e){return e&&(e.name==="QuotaExceededError"||e.code===22||e.code=
 const api={
   key:"electroplan_current_project",
   save(project){
-    const current=++revision,key=this.key,raw=JSON.stringify(project),before=localStorage.getItem(key),previous=marker(before);
+    const current=++revision,key=this.key,raw=JSON.stringify(project);
+    let before=null;
+    try{before=localStorage.getItem(key)}catch{}
+    const previous=marker(before);
     try{
       localStorage.setItem(key,raw);
       if(previous)removeRecord(previous.token);
       return;
     }catch(e){
-      if(!quota(e)||!Array.isArray(project?.floors)||!project.floors.length)throw e;
+      if(!quota(e)||!window.indexedDB)throw e;
     }
     const token=prefix+"_"+(++serial);
+    // Только актуальная запись может сменить маркер. Завершение старой
+    // транзакции не должно снимать защиту нового проекта после clear().
+    pendingRevision=current;
+    const finish=()=>{if(pendingRevision===current)pendingRevision=null};
     return record("readwrite",store=>store.put(raw,token)).then(()=>{
       // Новый проект, clear и запись из другой вкладки имеют приоритет над ожидавшей транзакцией.
-      if(current!==revision||localStorage.getItem(key)!==before){removeRecord(token);return false}
+      let now=null;
+      try{now=localStorage.getItem(key)}catch{removeRecord(token);throw new Error("Хранилище браузера недоступно")}
+      if(current!==revision||now!==before){removeRecord(token);return false}
       try{localStorage.setItem(key,JSON.stringify({storage:MARKER,token}))}
       catch(e){removeRecord(token);throw e}
       if(previous)removeRecord(previous.token);
-    });
+    }).then(
+      res=>{finish();return res},
+      err=>{finish();if(current!==revision)return false;throw err}
+    );
   },
+  isPending(){return pendingRevision===revision},
   load(){
     let raw;
     try{raw=localStorage.getItem(this.key)}catch{return null}
@@ -66,15 +80,22 @@ const api={
     if(!pointer){try{return JSON.parse(raw||"null")}catch{return null}}
     const key=this.key;
     return record("readonly",store=>store.get(pointer.token)).then(payload=>{
-      if(localStorage.getItem(key)!==raw)return this.load();
+      let now=null;
+      try{now=localStorage.getItem(key)}catch{return null}
+      if(now!==raw)return this.load();
       if(typeof payload!=="string")throw new Error("Сохранённый проект не найден в хранилище браузера");
       return JSON.parse(payload);
     });
   },
   clear(){
+    let previous;
+    try{
+      previous=marker(localStorage.getItem(this.key));
+      localStorage.removeItem(this.key);
+    }catch{return false}
+    // До успешного удаления маркера сохраняем и данные, и ожидающую запись.
     revision++;
-    let previous=null;
-    try{previous=marker(localStorage.getItem(this.key));localStorage.removeItem(this.key)}catch{}
+    pendingRevision=null;
     if(previous)return removeRecord(previous.token);
   }
 };

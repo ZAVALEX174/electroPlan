@@ -22,10 +22,25 @@ const floors=name=>({name,floors:[{id:'floor-1',plan:null},{id:'floor-2',plan:'d
 const plain=o=>JSON.parse(JSON.stringify(o));
 const settled=()=>new Promise(resolve=>setTimeout(resolve,25));
 
-test('малый проект сохраняется синхронно, старый большой проект без floors сохраняет прежнюю ошибку квоты',()=>{
-  const {store}=fixture();assert.equal(store.save({name:'one'}),undefined);assert.deepEqual(plain(store.load()),{name:'one'});
-  assert.throws(()=>store.save({plan:'A'.repeat(1000)}),{name:'QuotaExceededError'});
+test('малый проект сохраняется синхронно; большой одиночный уходит в IndexedDB, а без IndexedDB бросает квоту',async()=>{
+  const {store,records}=fixture();
+  assert.equal(store.save({name:'one'}),undefined);
   assert.deepEqual(plain(store.load()),{name:'one'});
+  const pending=store.save({name:'big-single',plan:'A'.repeat(1000)});
+  assert.equal(typeof pending?.then,'function');
+  await pending;
+  assert.equal(records.size,1);
+  assert.equal((await store.load()).plan.length,1000);
+
+  // Без IndexedDB сохраняется прежняя синхронная ошибка квоты и прежний проект остаётся цел
+  const vals=new Map();
+  const quota=()=>Object.assign(new Error("quota"),{name:"QuotaExceededError"});
+  const ls={getItem:k=>vals.get(k)||null,setItem(k,v){if(v.length>300)throw quota();vals.set(k,v)},removeItem:k=>vals.delete(k)};
+  const win={indexedDB:undefined,addEventListener(){}};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../js/store.js'),'utf8'),{window:win,localStorage:ls,console});
+  win.ProjectStore.save({name:'one'});
+  assert.throws(()=>win.ProjectStore.save({plan:'A'.repeat(1000)}),{name:'QuotaExceededError'});
+  assert.deepEqual(plain(win.ProjectStore.load()),{name:'one'});
 });
 test('многоэтажный проект после квоты полностью открывается через IndexedDB',async()=>{
   const {store,values,records}=fixture(),project=floors('large');
@@ -65,4 +80,41 @@ test('начавшееся чтение старого маркера после
   const {store,control}=fixture();await store.save(floors('one'));control.delay=8;
   const pending=store.load();store.clear();store.save({name:'replacement'});
   assert.equal((await pending).name,'replacement');
+});
+
+test("Отказ удаления маркера сохраняет большую запись и позволяет повторить очистку",async()=>{
+  const {store,localStorage,records,values}=fixture();
+  const project=floors("original");
+  await store.save(project);
+  const marker=values.get(store.key),remove=localStorage.removeItem;
+  localStorage.removeItem=()=>{throw Object.assign(new Error("denied"),{name:"SecurityError"})};
+  const result=await store.clear();
+  await settled();
+  assert.equal(records.size,1);
+  assert.equal(values.get(store.key),marker);
+  assert.deepEqual(plain(await store.load()),project);
+  assert.equal(result,false);
+  localStorage.removeItem=remove;
+  await store.clear();
+  assert.equal(records.size,0);
+  assert.equal(await store.load(),null);
+});
+test("Старая транзакция после clear не снимает защиту новой записи",async()=>{
+  const {store}=fixture();
+  const first=store.save(floors("old"));
+  store.clear();
+  const second=store.save(floors("new"));
+  assert.equal(await first,false);
+  assert.equal(store.isPending(),true);
+  await second;
+  assert.equal(store.isPending(),false);
+  assert.equal((await store.load()).name,"new");
+});
+test("Малый проект заменяет ожидающий большой без ложного предупреждения",async()=>{
+  const {store}=fixture();
+  const first=store.save(floors("old"));
+  store.save({name:"small"});
+  assert.equal(store.isPending(),false);
+  assert.equal(await first,false);
+  assert.equal(store.load().name,"small");
 });
