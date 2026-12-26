@@ -6,6 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test \"tests/*.test.js\"",
+    "build:pages": "node tools/build-pages.mjs",
     "build:catalog": "node tools/build-catalog.mjs",
     "build:attrs": "node tools/build-catalog-attrs.mjs",
     "build:discontinued": "node tools/build-discontinued.mjs",
