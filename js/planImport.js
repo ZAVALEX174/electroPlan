@@ -11,6 +11,7 @@
   "use strict";
 
   const MAX_FILE_BYTES = 100 * 1024 * 1024;
+  const MAX_PDF_PAGES = 200;
   const MAX_CAD_POINTS = 300000;
   const RASTER_LONG_SIDE = 3200;
   const HEADER_BYTES = 4096; /* заголовка хватает для магии форматов и корня SVG */
@@ -102,11 +103,15 @@
       iccUrl: assetUrl("vendor/pdfjs/iccs/"),
       standardFontDataUrl: assetUrl("vendor/pdfjs/standard_fonts/"),
       wasmUrl: assetUrl("vendor/pdfjs/wasm/"),
-      useSystemFonts: true
+      useSystemFonts: true,
+      isEvalSupported: false
     });
     let pdf = null;
     try {
       pdf = await loadingTask.promise;
+      if (pdf.numPages > MAX_PDF_PAGES) {
+        throw new Error(`В PDF слишком много страниц (максимум ${MAX_PDF_PAGES}) — сохраните нужный лист с планом отдельным файлом`);
+      }
       let pageNumber = 1;
       if (pdf.numPages > 1 && typeof options?.selectPdfPage === "function") {
         pageNumber = await options.selectPdfPage(pdf.numPages, file.name);
@@ -143,6 +148,7 @@
       };
     } finally {
       if (pdf && typeof pdf.cleanup === "function") await pdf.cleanup();
+      if (pdf && typeof pdf.destroy === "function") await pdf.destroy();
       await loadingTask.destroy();
     }
   }
@@ -457,7 +463,13 @@
         return { dataUrl: fitted, format: info.short, detail: "сконвертировано из HEIC" };
       }
       // MIME чиним: у .jfif file.type пуст, и без правки Image не декодирует data-URL.
-      const dataUrl = ImageFormats.withMime(await readDataUrl(file), info.mime);
+      let dataUrl = ImageFormats.withMime(await readDataUrl(file), info.mime);
+      // SEC-014: SVG очищаем от скриптов, обработчиков и внешних ссылок до показа на холсте и в документах.
+      const extMedia = (typeof EPExternalMedia !== "undefined" && EPExternalMedia)
+        || (typeof window !== "undefined" && window.EPExternalMedia);
+      if (info.format === "svg" && extMedia && typeof extMedia.sanitizeSvgDataUrl === "function") {
+        dataUrl = extMedia.sanitizeSvgDataUrl(dataUrl);
+      }
       // Большой растр (> 4000 px по длинной стороне или не влезающий в снимок) уменьшаем/пережимаем,
       // чтобы план пережил перезагрузку; маленький и влезающий остаётся байт-в-байт (SVG не трогаем).
       const fitted = await fitRasterForStorage(dataUrl, info.mime, info.format);
@@ -470,5 +482,5 @@
     throw new Error(UNSUPPORTED_MESSAGE);
   }
 
-  window.EPPlanImport = { importFile, progressLabel, supportedExtensions, acceptAttr, formatsHint, unsupportedMessage: UNSUPPORTED_MESSAGE };
+  window.EPPlanImport = { importFile, progressLabel, supportedExtensions, acceptAttr, formatsHint, unsupportedMessage: UNSUPPORTED_MESSAGE, MAX_FILE_BYTES, MAX_PDF_PAGES };
 })();

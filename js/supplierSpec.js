@@ -255,7 +255,9 @@ function collect(spec) {
      есть — из заказа их выкидывать нельзя. */
   (Array.isArray(s.extras) ? s.extras : []).forEach(e => {
     const it = e || {};
-    add(text(it.kind).trim() || "other", it, Number(it.count) > 0 ? Number(it.count) : 1,
+    const count = it.count == null ? 1 : Number(it.count);
+    if (!(count > 0)) return;
+    add(text(it.kind).trim() || "other", it, count,
       { fallbackName: "Изделие не подобрано" });
   });
 

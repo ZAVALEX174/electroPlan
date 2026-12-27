@@ -158,6 +158,8 @@ async function realRestore(project, opts) {
   const realSync = !!(opts && opts.realSync);
   const dom = stand.makeDom();
   const ctx = {
+    EPEstimate: require("../js/estimate.js"), EPAmountLimits: require("../js/amountLimits.js"), projectDefaults: {},
+    renderLightingSchemeSelect() {}, renderProjectBacklight() {},
     ProjectStore: { load: () => project },
     state: {}, EPPosts, EPBuilderSlots, product: () => null,
     EPConfig: { gridSteps: [10], gridDefault: 10, viewMinScale: 0.1, viewMaxScale: 10 },

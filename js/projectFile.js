@@ -27,6 +27,7 @@
 
 const FORMAT = "electroplan-project";
 const VERSION = 1;
+const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
 
 /* Ключи бланка человека (EPPrefs), которые едут в файл проекта (решение владельца 19.10, п.1).
    offerCounters и ep_eur_rate сюда НЕ входят намеренно — см. шапку.
@@ -58,6 +59,58 @@ function build(snapshot, prefs, postTemplates) {
   };
 }
 
+function docReqApi(override) {
+  if (override) return override;
+  if (typeof window !== "undefined" && window.EPDocRequisites) return window.EPDocRequisites;
+  if (typeof require !== "undefined") {
+    try { return require("./docRequisites.js"); } catch { return null; }
+  }
+  return null;
+}
+
+function sanitizeRequisiteBlock(block, fields, docReq) {
+  const src = block && typeof block === "object" ? block : {};
+  const srcVals = src.values && typeof src.values === "object" ? src.values : {};
+  const srcShow = src.show && typeof src.show === "object" ? src.show : {};
+  const values = {}, show = {};
+  (Array.isArray(fields) ? fields : []).forEach(f => {
+    const visible = docReq && typeof docReq.isChecked === "function"
+      ? docReq.isChecked(f, srcShow)
+      : (f.required || srcShow[f.key] !== false);
+    if (!visible) return;
+    if (srcVals[f.key] != null && String(srcVals[f.key]).trim() !== "") values[f.key] = srcVals[f.key];
+    if (!f.required) show[f.key] = true;
+  });
+  return { values, show };
+}
+
+/* Копия «Для передачи» (SEC-025, решение владельца): оставляет видимые реквизиты и адрес объекта,
+   убирает скрытые галочкой поля (show=false), подпись, печать, личные пресеты и библиотеку шаблонов.
+   Не мутирует исходный снимок и EPPrefs. Полная резервная копия остаётся в build(). */
+function buildTransfer(snapshot, prefs, docRequisites) {
+  const dr = docReqApi(docRequisites);
+  const myFields = dr && dr.MY_FIELDS ? dr.MY_FIELDS : [];
+  const custFields = dr && dr.CUSTOMER_FIELDS ? dr.CUSTOMER_FIELDS : [];
+  const snapCopy = JSON.parse(JSON.stringify(snapshot && typeof snapshot === "object" ? snapshot : {}));
+  if (snapCopy.docHeader && typeof snapCopy.docHeader === "object") {
+    const dh = snapCopy.docHeader;
+    if (dh.developerShow === false) dh.developer = "";
+    if (dh.customer && typeof dh.customer === "object") {
+      dh.customer = sanitizeRequisiteBlock(dh.customer, custFields, dr);
+    }
+  }
+  const safePrefs = {};
+  if (prefs && typeof prefs === "object") {
+    if (!isBlank(prefs.myRequisites)) {
+      const cleanMy = sanitizeRequisiteBlock(prefs.myRequisites, myFields, dr);
+      if (Object.keys(cleanMy.values).length) safePrefs.myRequisites = cleanMy;
+    }
+    if (!isBlank(prefs.companyLogo)) safePrefs.companyLogo = prefs.companyLogo;
+    if (!isBlank(prefs.companyTerms)) safePrefs.companyTerms = prefs.companyTerms;
+  }
+  return build(snapCopy, safePrefs, []);
+}
+
 /* Разбор и проверка открываемого файла. Чужой/битый JSON — отказ (ok:false) с понятным сообщением,
    текущий проект вызывающий не трогает. Файл от БОЛЕЕ НОВОЙ версии формата открываем, но помечаем
    newer:true — вызывающий предупредит «часть данных может не отобразиться» (решение 19.10, п.5). */
@@ -71,12 +124,45 @@ function parse(text) {
     return { ok: false, error: "Это не файл проекта ElectroPlan." };
   if (typeof obj.version !== "number" || !obj.project || typeof obj.project !== "object")
     return { ok: false, error: "Файл проекта повреждён — открыть не удалось." };
+  const validator = (typeof window !== "undefined" && window.EPProjectValidate)
+    || (typeof require !== "undefined" ? require("./projectValidate.js") : null);
+  if (validator && typeof validator.validateProject === "function") {
+    const v = validator.validateProject(obj.project, { strictCatalog: true });
+    if (!v.ok) return { ok: false, error: v.error };
+  }
+  const extMedia = (typeof window !== "undefined" && window.EPExternalMedia)
+    || (typeof require !== "undefined" ? (() => { try { return require("./externalMedia.js"); } catch { return null; } })() : null);
+  const cleanSvgIfNeeded = (val) => {
+    if (typeof val !== "string" || !/^data:image\/svg\+xml/i.test(val.trim())) return val;
+    return extMedia && typeof extMedia.sanitizeSvgDataUrl === "function" ? extMedia.sanitizeSvgDataUrl(val) : val;
+  };
+  try {
+    if (typeof obj.project.plan === "string") obj.project.plan = cleanSvgIfNeeded(obj.project.plan);
+    if (Array.isArray(obj.project.floors)) {
+      for (const fl of obj.project.floors) {
+        if (fl && typeof fl.plan === "string") fl.plan = cleanSvgIfNeeded(fl.plan);
+      }
+    }
+  } catch {
+    return { ok: false, error: "Файл проекта содержит недопустимый SVG в подложке плана." };
+  }
+  const prefs = obj.prefs && typeof obj.prefs === "object" && !Array.isArray(obj.prefs) ? Object.assign({}, obj.prefs) : {};
+  for (const imgKey of ["companyLogo", "companySignature", "companyStamp"]) {
+    const rawImg = prefs[imgKey];
+    if (rawImg == null || rawImg === "") continue;
+    if (typeof rawImg !== "string" || !/^data:image\//i.test(rawImg.trim())) {
+      delete prefs[imgKey];
+      continue;
+    }
+    try { prefs[imgKey] = cleanSvgIfNeeded(rawImg); }
+    catch { delete prefs[imgKey]; }
+  }
   return {
     ok: true,
     newer: obj.version > VERSION,
     version: obj.version,
     project: obj.project,
-    prefs: obj.prefs && typeof obj.prefs === "object" ? obj.prefs : {},
+    prefs,
     postTemplates: Array.isArray(obj.postTemplates) ? obj.postTemplates : []
   };
 }
@@ -99,10 +185,11 @@ function signature(snapshot) {
 /* Имя файла из названия проекта / номера КП и даты, без запрещённых в Windows символов
    (\ / : * ? " < > | и управляющих) и без завершающих точек/пробелов (их Windows тоже не любит).
    Пусто всё → «Проект». Расширение .electroplan.json. */
-function fileName(project, number, date) {
+function fileName(project, number, date, opts) {
   const base = (project && String(project).trim()) || (number && String(number).trim()) || "Проект";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date : new Date().toISOString().slice(0, 10);
-  const safe = (base + " " + day)
+  const suffix = opts && opts.transfer ? " (для передачи)" : "";
+  const safe = (base + " " + day + suffix)
     .replace(/[\\/:*?"<>|\x00-\x1f]/g, "")
     .replace(/\s+/g, " ")
     .replace(/[.\s]+$/, "")
@@ -171,6 +258,20 @@ function attach(ctx) {
     toast("Проект скачан в файл: " + name);
   }
 
+  function downloadTransfer() {
+    const snap = projectSnapshot();
+    const wrapper = api.buildTransfer(snap, api.pickPrefs(k => EPPrefs.get(k)));
+    const dh = docHeader();
+    const name = api.fileName(dh.project, dh.number, dh.date, { transfer: true });
+    const blob = new Blob([JSON.stringify(wrapper, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    toast("Скачана копия для передачи (без скрытых полей, подписи, печати и шаблонов): " + name);
+  }
+
   /* --- Открыть проект из файла --- */
   async function openParsed(parsed) {
     /* Запись может не влезть в localStorage (особенно файл с большим планом и версией каталога).
@@ -180,7 +281,7 @@ function attach(ctx) {
       catch { toast("Не удалось прочитать этажи. Текущий проект сохранён."); return; }
     }
     const resumeSave = ctx.beforeOpen?.();
-    try { if (await ProjectStore.save(parsed.project) === false) return; }
+    try { if (await ProjectStore.save(parsed.project, { replaceCorrupt: true, force: true }) === false) return; }
     catch (e) {
       if (typeof resumeSave === "function") resumeSave();
       toast("Проект не поместился в память браузера. Файл остался без изменений."); return;
@@ -197,6 +298,10 @@ function attach(ctx) {
   }
 
   function handleFile(file) {
+    if (file && Number(file.size) > MAX_PROJECT_BYTES) {
+      toast("Файл проекта слишком большой (максимум 50 МБ). Текущий проект сохранён.");
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = () => toast("Файл не удалось прочитать.");
     reader.onload = () => {
@@ -226,7 +331,7 @@ function attach(ctx) {
     const resumeSave = ctx.beforeOpen?.();
     let timer = null;
     try {
-      const pending = ProjectStore.clear();
+      const pending = ProjectStore.clear({ replaceCorrupt: true, force: true });
       if (pending === false) throw new Error("storage-clear-failed");
       if (pending && typeof pending.then === "function") {
         await Promise.race([
@@ -279,6 +384,8 @@ function attach(ctx) {
   /* Провязка кнопок шапки (как EPDocs провязывает #pdfBtn). Открытие — скрытым input; value обнуляем,
      чтобы тот же файл можно было выбрать повторно (change иначе не сработает). */
   $("downloadProjectBtn").onclick = download;
+  const transferBtn = $("downloadTransferBtn");
+  if (transferBtn) transferBtn.onclick = downloadTransfer;
   $("openProjectBtn").onclick = () => $("openProjectInput").click();
   $("openProjectInput").onchange = e => {
     const f = e.target.files && e.target.files[0];
@@ -290,7 +397,7 @@ function attach(ctx) {
   return { setCleanBaseline };
 }
 
-const api = { FORMAT, VERSION, PREF_KEYS, isBlank, build, parse, signature, fileName, pickPrefs, mergePrefs, mergeTemplates, attach };
+const api = { FORMAT, VERSION, MAX_PROJECT_BYTES, PREF_KEYS, isBlank, build, buildTransfer, sanitizeRequisiteBlock, parse, signature, fileName, pickPrefs, mergePrefs, mergeTemplates, attach };
 if (typeof window !== "undefined") window.EPProjectFile = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

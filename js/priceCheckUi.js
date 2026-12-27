@@ -22,6 +22,9 @@
 (() => {
 "use strict";
 
+const MAX_PRICE_BYTES = 30 * 1024 * 1024;
+const MAX_PRICE_ROWS = 100000;
+
 /* ---- Чистая часть: результат check() → модель отчёта (тестируется без DOM) ---- */
 
 /*
@@ -161,19 +164,24 @@ function attach(ctx) {
     const S = (typeof window !== "undefined") ? window.EPPriceSheet : null;
     const names = (wb && wb.SheetNames) || [];
     const toRows = (nm) => XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1 });
-    if (!S) return { rows: names.length ? toRows(names[0]) : [], startRow: 1 };
+    if (!S) return { rows: names.length ? toRows(names[0]) : [], startRow: 1, formulas: new Set(), sheetName: names[0] || "" };
     const chosen = S.chooseSheet({
       names,
       grid: toRows,
       ref: (nm) => wb.Sheets[nm] && wb.Sheets[nm]["!ref"],
+      sheet: (nm) => wb.Sheets[nm],
     });
-    return { rows: chosen.grid, startRow: chosen.startRow };
+    return { rows: chosen.grid, startRow: chosen.startRow, formulas: chosen.formulas, sheetName: chosen.name || "" };
   }
 
   /* Проверка выбранного файла. Любой сбой чтения (не Excel, битый файл) — понятное сообщение в окне,
      без падения: окно не должно «молчать» или рушить приложение на чужом файле. */
   async function checkFile(file) {
     if (!file) return;
+    if (Number(file.size) > MAX_PRICE_BYTES) {
+      setReport(info("Файл прайса слишком большой (максимум 30 МБ). Проверьте размер файла и попробуйте снова."));
+      return;
+    }
     setReport(info("Читаю файл «" + file.name + "»…"));
     let XLSX;
     try {
@@ -191,14 +199,19 @@ function attach(ctx) {
       setReport(info("Не удалось прочитать файл как Excel (.xls или .xlsx). Выберите файл прайса в формате Excel."));
       return;
     }
+    if (Array.isArray(picked.rows) && picked.rows.length > MAX_PRICE_ROWS) {
+      setReport(info(`В листе прайса слишком много строк (максимум ${MAX_PRICE_ROWS}). Удалите лишние пустые строки и повторите проверку.`));
+      return;
+    }
     const T = (typeof window !== "undefined") ? window.EPPriceTemplate : null;
     if (!T) { setReport(info("Не удалось проверить файл: модуль проверки недоступен.")); return; }
-    const checked = T.check(picked.rows, { startRow: picked.startRow });
+    const checkOpts = { startRow: picked.startRow, formulas: picked.formulas, sheetName: picked.sheetName };
+    const checked = T.check(picked.rows, checkOpts);
     const catalog = (typeof window !== "undefined") ? window.EPPriceCatalog : null;
     let decoded = null;
     if (checked.ok && catalog) {
       try {
-        decoded = catalog.convert(picked.rows, { startRow: picked.startRow });
+        decoded = catalog.convert(picked.rows, checkOpts);
       } catch (e) {
         setReport(info("Не удалось расшифровать файл прайса. Проверьте файл и попробуйте снова."));
         return;
@@ -225,7 +238,7 @@ function attach(ctx) {
   return { open, close };
 }
 
-const api = { buildReport, reportHtml, catalogPreviewHtml, attach };
+const api = { MAX_PRICE_BYTES, MAX_PRICE_ROWS, buildReport, reportHtml, catalogPreviewHtml, attach };
 if (typeof window !== "undefined") window.EPPriceCheckUi = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

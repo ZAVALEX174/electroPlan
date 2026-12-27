@@ -85,8 +85,10 @@ export async function run(args, root = defaultRoot) {
       throw new Error("Ожидался обычный Excel-файл размером не более 25 МБ");
     const wb = XLSX.readFile(inputFile);
     const chosen = sheet.chooseSheet({ names: wb.SheetNames,
-      grid: name => XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1 }), ref: name => wb.Sheets[name]["!ref"] });
-    const decoded = converter.convert(chosen.grid, { startRow: chosen.startRow, existingProducts: existing });
+      grid: name => XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1 }),
+      ref: name => wb.Sheets[name]["!ref"],
+      sheet: name => wb.Sheets[name] });
+    const decoded = converter.convert(chosen.grid, { startRow: chosen.startRow, formulas: chosen.formulas, sheetName: chosen.name, existingProducts: existing });
     if (!decoded.ok) throw new Error("Прайс не прошёл проверку: " + decoded.errors.map(e => e.message).join("; "));
     ({ products, report } = release.build(existing, decoded.products, { retireMissing: opts["retire-missing"] }));
     report.warnings = decoded.warnings;

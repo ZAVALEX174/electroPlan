@@ -225,7 +225,18 @@ function create(limit) {
   function size() { return entries.length; }
   function position() { return pos; }
 
-  return { reset, push, amend, amendRooms, dropHead, undo, redo, canUndo, canRedo, size, position };
+  // Прайс общий для истории. Переносим ссылки во всех шагах без добавления
+  // фиктивного действия, иначе Undo вернёт ID от прежней версии каталога.
+  function remapCatalog(migration) {
+    const mapped = entries.map(({plan}) => {
+      const updated = {...plan, ...migration.plan(plan)};
+      return {plan:updated, key:planKey(updated)};
+    });
+    if (migration.missing.size) return false;
+    entries = mapped;
+    return true;
+  }
+  return { reset, push, amend, amendRooms, dropHead, undo, redo, canUndo, canRedo, size, position, remapCatalog };
 }
 
 /* КАКИЕ ПОЛЯ ЦЕЛЬ НАЖАТИЯ СЧИТАЕМ ТЕКСТОВЫМИ. В них Ctrl+Z обязан остаться БРАУЗЕРНОЙ отменой ввода, а

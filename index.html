@@ -99,6 +99,8 @@
                файл проекта). Включённая считает лист «По артикулам» кратно упаковке. -->
           <label class="dd-check" id="packMultipleLabel" title="Количество каждого артикула в листе «По артикулам» округляется вверх до целых упаковок"><input type="checkbox" id="packMultipleCheck"> рассчитать кратно упаковке</label>
           <div class="dd-sep"></div>
+          <button class="dd-item" id="downloadTransferBtn" type="button" role="menuitem"><svg class="i"><use href="#i-download"/></svg><span>Проект для передачи<small>без скрытых полей, подписи, печати и шаблонов</small></span></button>
+          <div class="dd-sep"></div>
           <!-- Прайс по шаблону (К9, решение владельца 24.10): окно «Скачать шаблон» / «Проверить файл».
                Разметку окна и логику строит EPPriceCheckUi (js/priceCheckUi.js) — здесь только кнопка. -->
           <button class="dd-item" id="priceTemplateBtn" type="button" role="menuitem"><svg class="i"><use href="#i-price"/></svg><span>Прайс по шаблону<small>скачать шаблон / проверить файл</small></span></button>
@@ -385,6 +387,7 @@
              #status, а предупреждение о привязке не может затереть их и само не исчезает с ними. -->
         <div class="canvas-orphan-status" id="outsideRoomsStatus" role="status" aria-live="polite" hidden></div>
         <div class="canvas-storage-status" id="storageStatus" role="alert" aria-live="polite" hidden></div>
+        <div class="canvas-storage-status is-warn" id="externalMediaStatus" role="status" aria-live="polite" hidden></div>
       </div>
     </section>
 
@@ -437,6 +440,19 @@
               <div class="rate-box" id="rateBox" hidden>
                 <small class="hint-line" id="rateInfo">Курс не загружен</small>
                 <button class="btn ghost small" id="rateRefreshBtn" type="button">Курс ЦБ</button>
+              </div>
+            </div>
+            <div class="catalog-version-box" id="catalogVersionBox" hidden>
+              <small class="hint-line" id="catalogVersionText"></small>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                <button class="btn ghost small" id="catalogUpdateBtn" type="button">Обновить цены</button>
+              </div>
+              <div id="catalogUpdateConfirmBox" hidden style="margin-top:6px">
+                <small class="hint-line" id="catalogUpdatePreview"></small>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                  <button class="btn primary small" id="catalogUpdateConfirmBtn" type="button">Подтвердить обновление</button>
+                  <button class="btn ghost small" id="catalogUpdateCancelBtn" type="button">Отмена</button>
+                </div>
               </div>
             </div>
           </div>
@@ -758,6 +774,14 @@
         <div id="myRequisites" class="doc-req-fields"></div>
         <div class="doc-req-head">Реквизиты заказчика <small>— свои у каждого проекта</small></div>
         <div id="customerRequisites" class="doc-req-fields"></div>
+        <details class="client-book-manage" id="clientBookManage" hidden style="margin-top:6px">
+          <summary>Сохранённые клиенты (<span id="clientBookCount">0</span>)</summary>
+          <div class="client-book-list" id="clientBookList"></div>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+            <button class="btn ghost small" type="button" id="clientBookClearBtn">Очистить список клиентов</button>
+            <button class="btn danger small" type="button" id="clientBookClearConfirmBtn" hidden>Точно очистить всех?</button>
+          </div>
+        </details>
       </div>
       <div class="doc-logo-row">
         <button class="btn ghost small" type="button" id="docLogoBtn">Логотип компании…</button>
@@ -1005,9 +1029,9 @@
   <script src="js/catalog-vimar-faces.js?v=20261219.1"></script>
   <script src="js/catalog-vimar-discontinued.js?v=20261107.2"></script>
   <script src="js/catalogRemote.js?v=20261116.1"></script>
-  <script src="js/data.js?v=20261116.1"></script>
-<script src="js/store.js?v=20261225.2"></script>
-<script src="js/storageHealth.js?v=20261220.1"></script>
+  <script src="js/data.js?v=20261227.1"></script>
+<script src="js/store.js?v=20261227.1"></script>
+<script src="js/storageHealth.js?v=20261227.1"></script>
 <script src="js/config.js?v=20261005.1"></script>
 <!-- Подтверждение необратимой команды повтором того же действия (у окна есть и нижняя, и
      верхняя граница). Общий модуль: им пользуются и перенумерация постов, и закрытие
@@ -1015,7 +1039,8 @@
 <script src="js/confirmRepeat.js?v=20260828.4"></script>
 <script src="js/placeDblClick.js?v=20261003.1"></script>
 <script src="js/seriesMatch.js?v=20261018.2"></script>
-<script src="js/catalog.js?v=20261204.1"></script>
+<script src="js/externalMedia.js?v=20261227.1"></script>
+<script src="js/catalog.js?v=20261227.1"></script>
 <!-- Чистый модуль (ни DOM, ни state): подбор механизма по группе света и схеме электрики.
      Считается по ВСЕМУ проекту, результат отдаётся в состав поста, поэтому грузится до postfit/posts. -->
 <script src="js/lightingRolePlacement.js?v=20261207.2"></script>
@@ -1062,7 +1087,8 @@
      EPInstallSheetWindow.create(...) и даёт открывалку кнопкам «Лист монтажника» (шапка и окно поста). -->
 <script src="js/installSheetWindow.js?v=20261220.1"></script>
 <script src="js/docRequisites.js?v=20261106.1"></script>
-<script src="js/estimate.js?v=20261215.4"></script>
+<script src="js/amountLimits.js?v=20261227.4"></script>
+<script src="js/estimate.js?v=20261227.1"></script>
 <!-- Блок денежных итогов + оговорка о неполноте — ОДНА вёрстка на КП и экспликацию (§7.1, владелец 05.11
      «экспликация считает как в КП»). Чистый модуль над EPEstimate; грузится ДО offerPdf/roomSheet/docs. -->
 <script src="js/docTotals.js?v=20261105.2"></script>
@@ -1080,7 +1106,7 @@
 <script src="js/installSheet.js?v=20261219.1"></script>
 <script src="js/roomSheet.js?v=20261105.2"></script>
 <script src="js/supplierByCollection.js?v=20261219.2"></script>
-<script src="js/supplierSpec.js?v=20261219.1"></script>
+<script src="js/supplierSpec.js?v=20261227.1"></script>
 <script src="js/packRound.js?v=20261022.1"></script>
 <!-- Добор до целых упаковок (К6б): чистый модуль (ни DOM, ни state) — единая карта «артикул → упаковка»
      (buildPackMap), экспортируемый codeKey и сборка строк добора как групп сметы (topUpGroups). Грузится
@@ -1099,7 +1125,7 @@
 <script src="js/planLabels.js?v=20261219.3"></script>
 <script src="js/installPlan.js?v=20261219.1"></script>
 <script src="js/installRoomPlan.js?v=20261219.1"></script>
-<script src="js/rates.js?v=20261015.1"></script>
+<script src="js/rates.js?v=20261227.1"></script>
 <script src="js/geometry.js?v=20261107.1"></script>
 <script src="js/drag.js?v=20261004.1"></script>
 <script src="js/viewport.js?v=20261004.2"></script>
@@ -1126,13 +1152,13 @@
 <script src="js/floorplanML.js?v=20260726.2"></script>
 <!-- Уменьшение большого растрового плана под localStorage (чистое правило) — до planImport.js, который его зовёт. -->
 <script src="js/planShrink.js?v=20261025.1"></script>
-<script src="js/planImport.js?v=20261025.4"></script>
+<script src="js/planImport.js?v=20261227.2"></script>
 <!-- Пользовательские предпочтения интерфейса (вид выбора отделки и т.п.) — один ключ ep_prefs,
      отдельно от снимка проекта. Грузится до app.js, который через него читает выбранный вид. -->
 <script src="js/prefs.js?v=20261219.2"></script>
 <!-- Книга клиентов (А7): список прошлых заказчиков в EPPrefs, подсказка по ФИО, подстановка реквизитов
      и общей скидки. Чистая часть + тонкий attach. Грузится ПОСЛЕ prefs.js (берёт EPPrefs) и ДО app.js. -->
-<script src="js/clientBook.js?v=20261108.3"></script>
+<script src="js/clientBook.js?v=20261227.1"></script>
 <!-- Чистый модуль (ни DOM, ни state): шаги мастера отделки и счётчики «сколько за вариантом» через
      переданный отбор каталога. Грузится до app.js, который подставляет ему EPCatalog и рисует. -->
 <script src="js/framePicker.js?v=20261031.3"></script>
@@ -1170,7 +1196,7 @@
      carryUserRoomFields. Вынесено из app.js (И1, последний кусок). Грузится ДО app.js, который зовёт
      EPRoomDetect.attach(ctx) ДО EPCanvasInput.attach (тот берёт из него addRoomLinePoint). -->
 <script src="js/roomDetect.js?v=20261219.1"></script>
-<script src="js/history.js?v=20261213.3"></script>
+<script src="js/history.js?v=20261227.4"></script>
 <!-- Копирование постов (Ctrl+C/Ctrl+V): чистый модуль (ни DOM, ни state) — снимок выделенного для
      буфера, сборка копий с новыми id/номерами/координатами и новыми номерами проходных. Грузится ДО
      app.js, который держит буфер, ловит хоткеи и кладёт готовые посты в state. -->
@@ -1179,9 +1205,11 @@
      ответ «буфер не пуст?». Вынесено из app.js (Б9, И2). Грузится ДО app.js, который зовёт
      EPPostCopyUi.attach(ctx) ПОСЛЕ EPCanvasInput.attach (оттуда приходит canvasPointer). -->
 <script src="js/notices.js?v=20261018.1"></script>
-<script src="js/postCopyUi.js?v=20261219.5"></script>
-<script src="js/projectFile.js?v=20261225.2"></script>
-<script src="js/projectCatalog.js?v=20261115.1"></script>
+<script src="js/postCopyUi.js?v=20261227.4"></script>
+<script src="js/projectCatalog.js?v=20261227.1"></script>
+<script src="js/projectValidate.js?v=20261227.2"></script>
+<script src="js/catalogDiff.js?v=20261227.4"></script>
+<script src="js/projectFile.js?v=20261227.4"></script>
 <!-- Окно «Данные проекта и КП» (#kpSetupModal): открыть/закрыть, авто-открытие на чистом старте
      (решение владельца 20.10). Чистая функция shouldOpenOnLoad + тонкий attach. До app.js. -->
 <script src="js/projectSetup.js?v=20261030.1"></script>
@@ -1196,11 +1224,11 @@
      окно «Прайс по шаблону» (ч.3). priceCheckUi подключаем ДО app.js — app.js его только провязывает. -->
 <!-- priceSheet — общий разбор листа прайса (цена/шапка/смещение/модули), один с конвертером (§7.1);
      подключаем ДО priceTemplate.js, который на него опирается. -->
-<script src="js/priceSheet.js?v=20261025.1"></script>
-<script src="js/priceTemplate.js?v=20261115.2"></script>
+<script src="js/priceSheet.js?v=20261227.1"></script>
+<script src="js/priceTemplate.js?v=20261227.1"></script>
 <script src="js/priceTemplateFile.js?v=20261025.1"></script>
-<script src="js/priceCatalog.js?v=20261115.2"></script>
-<script src="js/priceCheckUi.js?v=20261115.1"></script>
+<script src="js/priceCatalog.js?v=20261227.1"></script>
+<script src="js/priceCheckUi.js?v=20261227.2"></script>
 <script src="js/planDrop.js?v=20261025.2"></script>
 <script src="js/topbar.js?v=20261029.2"></script>
 <script src="js/rightPanel.js?v=20261029.1"></script>
@@ -1224,6 +1252,6 @@
 <script src="js/postCompare.js?v=20261219.4"></script>
 <script src="js/specFocus.js?v=20261219.2"></script>
 <script src="js/userGuide.js?v=20261219.1"></script>
-<script src="js/app.js?v=20261225.2"></script>
+<script src="js/app.js?v=20261227.4"></script>
 </body>
 </html>

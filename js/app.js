@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const canvas=$("canvas"), hover=$("hoverCard"), props=$("properties");
 const canvasScroll=document.querySelector(".canvas-scroll");
+const projectDefaults=structuredClone(EP_DATA.settings);
 const state={
   /* Вид холста (бесконечное поле): scale — масштаб, panX/panY — смещение вида в
      пикселях экрана. Мировые координаты объектов = прежние координаты холста, поэтому
@@ -467,7 +468,10 @@ async function loadProjectIntoUi(){
   renderPostSlotCountSelect();    /* модульности рамки строим из каталога (разметка отдаёт пустой select) */
   syncMarkupControls();updateZoomUi();applyView();   /* сетка/переключатели/зум/вид — из state (в т.ч. восстановленного) */
   syncRotateModeUi();   /* режим/поле/подсказка/гейт органов поворота — из восстановленного rotateTarget (Б3, ч.2а) */
-  _autosaveOn=true;   /* включаем ПОСЛЕ восстановления, иначе пустой старт затрёт сохранённое */
+  const storeWarn=(typeof ProjectStore!=="undefined"&&ProjectStore&&ProjectStore.warning)||null;
+  _autosaveOn=!storeWarn;   /* включаем ПОСЛЕ восстановления, иначе пустой старт затрёт сохранённое или битое */
+  if(storeWarn&&typeof setStorageStatus==="function")setStorageStatus(storeWarn);
+  if(typeof syncExternalMediaNotice==="function")syncExternalMediaNotice();
   /* Базовая точка истории — восстановленный (или пустой) план. История НЕ переживает перезагрузку
      (решение владельца): отсчёт «Отменить» начинается здесь, с открытого состояния. ВАЖНО для «Открыть
      из файла»: после подмены проекта стек обнуляется этим снимком, иначе Ctrl+Z откатил бы в прошлый
@@ -494,11 +498,12 @@ async function init(){
      переспрашивать на пустом холсте. Непустой восстановленный проект опорную подпись НЕ трогает — её
      держит localStorage с прошлого скачивания; не скачан ни разу → подписи нет → «Новый проект»
      предупредит (решение владельца 3). */
-  if(!restored)setCleanBaseline(projectSnapshot());
+  const storeWarn=(typeof ProjectStore!=="undefined"&&ProjectStore&&ProjectStore.warning)||null;
+  if(!restored&&storeWarn!=="corrupt")setCleanBaseline(projectSnapshot());
   /* Окно «Данные проекта и КП» открывается само только на чистом старте — новый/первый запуск (решение
      владельца 20.10). «Открыть из файла» этот путь не проходит (loadProjectIntoUi без init), поэтому
-     своё окно сам не поднимает. */
-  maybeOpenKpSetup(restored);
+     своё окно сам не поднимает. При повреждённом сохранении не перекрываем баннер восстановления. */
+  if(storeWarn!=="corrupt")maybeOpenKpSetup(restored);
   if(restored){
     const objects=state.devices.length+state.posts.length;
     const when=restored.savedAt?new Date(restored.savedAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
@@ -511,7 +516,20 @@ async function init(){
 }
 function renderTemplates(){
   const list=$("postLibrary");
-  if(!state.templates.length){list.innerHTML='<div class="library-empty">Сохранённых постов пока нет</div>';return}
+  const tplWarn=typeof DataService!=="undefined"&&DataService&&DataService.templateWarning;
+  const tplWarnHtml=tplWarn==="corrupt"
+    ?'<div class="library-warn" role="alert"><span>Библиотека готовых постов повреждена.</span> <button type="button" class="btn small" id="resetDamagedTemplatesBtn">Сбросить библиотеку</button></div>'
+    :(tplWarn==="unavailable"?'<div class="library-warn" role="alert">Хранилище шаблонов недоступно в браузере.</div>':"");
+  if(!state.templates.length){
+    list.innerHTML=tplWarnHtml+'<div class="library-empty">Сохранённых постов пока нет</div>';
+    const resetBtn=list.querySelector&&list.querySelector("#resetDamagedTemplatesBtn");
+    if(resetBtn)resetBtn.onclick=()=>{
+      if(DataService.resetDamagedTemplates&&DataService.resetDamagedTemplates()){
+        state.templates=[];renderTemplates();toast("Повреждённая библиотека шаблонов сброшена");
+      }
+    };
+    return;
+  }
   /* ГОТОВЫЕ ПОСТЫ ВСЕГДА ДОСТУПНЫ И ПЕРЕКРАШИВАЮТСЯ ПОД ВЫДЕЛЕННУЮ КОМНАТУ (слова Вадима 30.11 +
      решение владельца 19.12, вариант 2): шаблон в памяти остаётся один, но при выделении комнаты
      с отделкой карточка слева сразу показывается в отделке этой комнаты (и группа получает её
@@ -573,8 +591,10 @@ function renderTemplates(){
   });
   document.querySelectorAll("[data-edit-template]").forEach(b=>b.onclick=()=>openPostBuilder({templateId:b.dataset.editTemplate}));
   document.querySelectorAll("[data-delete-template]").forEach(b=>b.onclick=async()=>{
-    await DataService.deletePost(b.dataset.deleteTemplate);
-    state.templates=await DataService.getSavedPosts();renderTemplates();
+    try{
+      await DataService.deletePost(b.dataset.deleteTemplate);
+      state.templates=await DataService.getSavedPosts();renderTemplates();
+    }catch(e){toast(e&&e.message?e.message:"Не удалось удалить шаблон")}
   });
 }
 
@@ -2111,14 +2131,14 @@ const lightingSum=light=>(((light&&light.plan.places)||[]).reduce((sum,p)=>sum+(
    молча остался бы старым. Саму подпись собирает чистый EPLightingByRoom.cacheSignature — она
    под тестом. Изменилось что-то — считаем заново; не изменилось — ответ обязан быть тем же.
    Кэш здесь именно оптимизация: убери его — поведение не изменится. */
-let _lightCache={sig:null,value:null};
+let _lightCache={sig:null,products:null,value:null};
 function projectLighting(){
   const projScheme=lightingScheme();
   const sig=EPLightingByRoom.cacheSignature({
     projectScheme:projScheme,productCount:state.products.length,
     posts:state.posts,rooms:state.rooms,
     schemeOf:r=>EPRoom.roomLightingScheme(r,projScheme,EPLightingGroups.SCHEMES)});
-  if(_lightCache.sig!==sig)_lightCache={sig,value:lightingFor(state.posts)};
+  if(_lightCache.sig!==sig||_lightCache.products!==state.products)_lightCache={sig,products:state.products,value:lightingFor(state.posts)};
   return _lightCache.value;
 }
 /* Полная цена поста = его состав + механизмы его групп света. light передают те, у кого расчёт
@@ -2289,7 +2309,126 @@ function renderSummary(){
   const outsideRoomsStatus=orphanObjectsWarningText();
   $("outsideRoomsStatus").textContent=outsideRoomsStatus;
   $("outsideRoomsStatus").hidden=!outsideRoomsStatus;
+  if(typeof renderCatalogVersion==="function")renderCatalogVersion(est,totals,light);
   updateStatus();
+}
+
+function collectUsedCatalogIds(light){
+  const ids=new Set();
+  (state.devices||[]).forEach(d=>{if(d&&d.productId!=null)ids.add(d.productId)});
+  (state.posts||[]).forEach(p=>{
+    if(!p)return;
+    if(p.frameId!=null)ids.add(p.frameId);
+    (p.mechanismIds||[]).forEach(id=>{if(id!=null)ids.add(id)});
+    const comp=typeof postComposition==="function"?postComposition(p):null;
+    if(comp?.box?.id!=null)ids.add(comp.box.id);
+    if(comp?.support?.id!=null)ids.add(comp.support.id);
+    (comp?.backlight?.items||[]).forEach(u=>{if(u?.accessory?.id!=null)ids.add(u.accessory.id)});
+    (comp?.sensors?.items||[]).forEach(u=>{if(u?.sensor?.id!=null)ids.add(u.sensor.id)});
+    if(light&&typeof lightingRowsFor==="function"){
+      (lightingRowsFor(p,light)||[]).forEach(r=>{if(r&&!r.missing&&r.product&&r.product.id!=null)ids.add(r.product.id)});
+    }
+  });
+  return ids;
+}
+function renderCatalogVersion(est,totals,light){
+  const box=typeof $==="function"?$("catalogVersionBox"):null;
+  if(!box||typeof EPCatalogDiff==="undefined")return;
+  // При изменении состава или условий требуется новый предварительный расчёт.
+  $("catalogUpdateConfirmBox").hidden=true;
+  if(!state.catalogSnapshot||!Array.isArray(state.baseProducts)||!state.baseProducts.length){
+    box.hidden=true;return;
+  }
+  const diff=EPCatalogDiff.compare({
+    snapshotProducts:state.products,
+    currentProducts:state.baseProducts,
+    usedIds:collectUsedCatalogIds(light)
+  });
+  if(!diff.hasDiff){
+    box.hidden=true;
+    const confirmBox=$("catalogUpdateConfirmBox");
+    if(confirmBox)confirmBox.hidden=true;
+    return;
+  }
+  box.hidden=false;
+  const txt=$("catalogVersionText");
+  if(txt)txt.textContent=diff.text;
+}
+function prepareCatalogUpdate(){
+  const migration=EPCatalogDiff.migration(state.products,state.baseProducts,collectUsedCatalogIds(projectLighting()));
+  const mapped=migration.plan(state);
+  if(migration.missing.size){
+    const codes=[...migration.missing].slice(0,4).join(", ");
+    $("catalogUpdateConfirmBox").hidden=true;
+    toast("Прайс сохранён без изменений. Проверьте соответствие товаров: "+codes);
+    return null;
+  }
+  return {migration,mapped};
+}
+function previewCatalogUpdate(){
+  const confirmBox=$("catalogUpdateConfirmBox"),previewEl=$("catalogUpdatePreview");
+  if(!confirmBox||!state.baseProducts?.length)return;
+  const change=prepareCatalogUpdate();
+  if(!change)return;
+  const rate=displayRate(),cur=displayCurrency();
+  const total=()=>EPEstimate.totalsShown(buildEstimate(projectLighting()),rate,cur).total;
+  const curTotal=total();
+  const {products,posts,devices}=state;
+  let nextTotal;
+  try{
+    Object.assign(state,change.mapped,{products:state.baseProducts});
+    nextTotal=total();
+  }finally{Object.assign(state,{products,posts,devices})}
+  previewEl.textContent=curTotal===nextTotal
+    ?`Итог проекта останется ${moneyShown(curTotal)}. Обновить прайс проекта на актуальный?`
+    :`Итог проекта изменится: ${moneyShown(curTotal)} → ${moneyShown(nextTotal)}. Обновить цены?`;
+  confirmBox.hidden=false;
+}
+function confirmCatalogUpdate(){
+  if(!state.baseProducts?.length||$("catalogUpdateConfirmBox").hidden)return;
+  const change=prepareCatalogUpdate();
+  if(!change)return;
+  const {migration,mapped}=change;
+  const snapshot=EPProjectCatalog.pack(state.baseProducts);
+  if(migration.changed){
+    if(!_history.remapCatalog(migration)){
+      toast("История содержит отсутствующие в новом прайсе товары. Цены не изменены.");
+      return;
+    }
+    remapClipboard(migration);
+    Object.assign(state,mapped);
+  }
+  state.products=state.baseProducts;
+  state.catalogSnapshot=snapshot;
+  $("catalogUpdateConfirmBox").hidden=true;
+  renderTemplates();renderAll();renderProperties();renderSummary();
+  Promise.resolve(persistProject()).then(result=>{
+    if(result==="full")toast("Цены проекта обновлены по актуальному прайсу");
+  });
+  syncExternalMediaNotice();
+}
+function syncExternalMediaNotice(){
+  const box=typeof $==="function"?$("externalMediaStatus"):null;
+  if(!box||typeof EPExternalMedia==="undefined"||!EPExternalMedia)return;
+  const count=EPExternalMedia.countExternalInProducts(state.products);
+  if(!count||EPExternalMedia.isAllowed()){
+    box.hidden=true;box.innerHTML="";return;
+  }
+  box.hidden=false;
+  box.innerHTML=`<span>В каталоге проекта есть внешние фото товаров (${count} шт.). Автоматическая загрузка с внешних сайтов отключена.</span>`
+    +`<button type="button" class="btn small canvas-storage-btn" data-ext-arm="1">Разрешить внешние фото</button>`
+    +`<button type="button" class="btn primary small canvas-storage-btn" data-ext-confirm="1" hidden>Подтвердить загрузку с внешних сайтов</button>`;
+  const arm=box.querySelector("[data-ext-arm]");
+  const confirm=box.querySelector("[data-ext-confirm]");
+  if(arm&&confirm){
+    arm.onclick=()=>{arm.hidden=true;confirm.hidden=false;};
+    confirm.onclick=()=>{
+      EPExternalMedia.setAllowed(true);
+      box.hidden=true;box.innerHTML="";
+      renderTemplates();renderAll();renderProperties();
+      toast("Загрузка внешних фотографий разрешена для текущей сессии");
+    };
+  }
 }
 
 /* Селектор схемы электрики: список строится ИЗ EPLightingGroups.SCHEMES, включая «Звонковые
@@ -3331,14 +3470,43 @@ function projectSnapshot(){
 // Предупреждение о незаписанных правках не зависит от видимости баннера.
 let incompleteSave=false;
 function setStorageStatus(mode,restored=false){
-  incompleteSave=!restored&&(mode==="failed"||mode==="noplan");
+  incompleteSave=!restored&&(mode==="failed"||mode==="noplan"||mode==="conflict"||mode==="unavailable");
   if(typeof EPStorageHealth==="undefined"||!EPStorageHealth||typeof $!=="function")return;
   const node=$("storageStatus");
   if(!node)return;
   EPStorageHealth.render(node,mode,{
     esc,
-    onDownload:()=>{const b=$("downloadProjectBtn");if(b)b.click();}
+    onDownload:()=>{const b=$("downloadProjectBtn");if(b)b.click();},
+    onReload:()=>{if(typeof location!=="undefined"&&location.reload)location.reload();},
+    onDownloadRaw:typeof ProjectStore!=="undefined"&&ProjectStore&&ProjectStore.recoveryRaw?()=>{
+      const blob=new Blob([String(ProjectStore.recoveryRaw)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;a.download="electroplan-recovery-"+new Date().toISOString().slice(0,10)+".damaged.json";
+      document.body.appendChild(a);a.click();document.body.removeChild(a);
+      setTimeout(()=>URL.revokeObjectURL(url),0);
+    }:null,
+    onResetCorrupt:()=>{
+      if(typeof ProjectStore==="undefined"||!ProjectStore)return;
+      const done=()=>{if(typeof location!=="undefined"&&location.reload)location.reload();};
+      const p=ProjectStore.clear({replaceCorrupt:true,force:true});
+      if(p&&typeof p.then==="function")p.then(done,done);else done();
+    }
   });
+}
+if(typeof ProjectStore!=="undefined"&&ProjectStore){
+  ProjectStore.validateSnapshot=p=>{
+    if(typeof EPProjectValidate!=="undefined"&&EPProjectValidate){
+      const v=EPProjectValidate.validateProject(p,{strictCatalog:false});
+      if(!v.ok)throw new Error(v.error);
+    }
+  };
+  ProjectStore.onWarning=(mode)=>{
+    if(mode==="conflict"||mode==="corrupt"||mode==="unavailable"){
+      _autosaveOn=false;
+      setStorageStatus(mode);
+    }
+  };
 }
 function persistProject(){
   if(typeof _saveTimer!=="undefined"&&_saveTimer){clearTimeout(_saveTimer);_saveTimer=null;}
@@ -3607,6 +3775,7 @@ async function restoreProject(){
   /* Для проекта с сохранённой версией ВСЕ расчёты и автоподбор читают тот же каталог.
      Старые проекты без версии получают текущий каталог и закрепят его при следующем сохранении. */
   state.catalogSnapshot=null;
+  if(typeof EPExternalMedia!=="undefined"&&EPExternalMedia&&typeof EPExternalMedia.reset==="function")EPExternalMedia.reset();
   state.products=state.baseProducts&&state.baseProducts.length?state.baseProducts:state.products;
   if(p.catalogSnapshot){
     try{
@@ -3668,13 +3837,13 @@ async function restoreProject(){
     state.panX=Number.isFinite(v.panX)?v.panX:0;state.panY=Number.isFinite(v.panY)?v.panY:0;
   }else{state.scale=1;state.panX=0;state.panY=0}
   state.planLabel=p.planLabel||"";
-  if(p.terms){
-    Object.assign(EP_DATA.settings,Object.fromEntries(Object.entries(p.terms).filter(([,v])=>v!=null&&v!=="")));
-    /* Старый проект без поля надбавки открываем с 0, а НЕ с дефолтной 3: иначе
-       ранее сохранённые сметы задним числом подорожали бы на надбавку, и этого
-       никто бы не заметил. Проект, сохранённый уже с полем (в т.ч. 0), приходит
-       через Object.assign выше и остаётся как есть. */
-    if(p.terms.rateSurchargePercent==null)EP_DATA.settings.rateSurchargePercent=0;
+  {
+    const safeTerms=typeof projectDefaults!=="undefined"
+      ?EPAmountLimits.restoreTerms(projectDefaults,p.terms)
+      :Object.fromEntries(Object.entries(p.terms||{}).filter(([,v])=>v!=null&&v!==""));
+    Object.assign(EP_DATA.settings,safeTerms);
+    /* У старых проектов отсутствующая надбавка всегда равна нулю. */
+    if(p.terms?.rateSurchargePercent==null)EP_DATA.settings.rateSurchargePercent=0;
     $("workInput").value=EP_DATA.settings.workPercent??18;
     $("materialsInput").value=EP_DATA.settings.materialsPercent??7;
     $("discountInput").value=EP_DATA.settings.discountPercent??0;
@@ -3692,19 +3861,12 @@ async function restoreProject(){
     $("vatMode").value=vatMode;
     $("vatInput").disabled=vatMode==="none";
     $("currencySelect").value=EP_DATA.settings.displayCurrency||"EUR";
-    /* Схема электрики: проект, сохранённый до её появления, поля не несёт — Object.assign выше
-       его не трогает, и остаётся дефолт data.js («Классическая»). Это и есть требуемое
-       поведение, никакой отдельной миграции (в отличие от надбавки к курсу) не нужно. */
     renderLightingSchemeSelect();
-    /* Подсветка клавиш: старый проект её поля не несёт — Object.assign выше его не трогает, и
-       остаётся дефолт data.js (ВЫКЛЮЧЕНО). Это и требуется: включение дорожит смету, задним
-       числом дорожать нельзя (тот же принцип, что у надбавки к курсу). Панель обязана показать
-       восстановленное значение и доступность селекторов. */
     renderProjectBacklight();
   }
   /* реквизиты документа: старый проект без них открывается с пустыми полями и датой
      «сегодня» (fillDocHeaderInputs подставит) — обратная совместимость */
-  if(p.docHeader)EP_DATA.settings.docHeader=p.docHeader;
+  EP_DATA.settings.docHeader=p.docHeader||{};
   fillDocHeaderInputs();
   EP_DATA.settings.offerOptions=EPOfferOptions.normalize(p.offerOptions);
   /* Вид поста — отдельное поле проекта. Миграция: снимки, сохранённые ранним черновиком Б2, держали
@@ -3723,13 +3885,19 @@ async function restoreProject(){
   syncOfferOptions();
   const wasLoaded=state.planLoaded;
   state.planLoaded=false;state.planBox=null;
-  if(p.plan){
-    await new Promise(done=>{
-      const img=$("planImage");
-      img.onload=()=>{img.onload=null;img.onerror=null;done()};
-      img.onerror=()=>{img.onload=null;img.onerror=null;done()};
-      img.src=p.plan;
-    });
+  if(p.plan&&typeof p.plan==="string"&&p.plan.trim().toLowerCase().startsWith("data:image/")){
+    let planSrc=p.plan.trim();
+    if(planSrc.toLowerCase().startsWith("data:image/svg+xml")&&typeof EPExternalMedia!=="undefined"&&EPExternalMedia&&typeof EPExternalMedia.sanitizeSvgDataUrl==="function"){
+      try{planSrc=EPExternalMedia.sanitizeSvgDataUrl(planSrc);}catch{planSrc="";}
+    }
+    if(planSrc){
+      await new Promise(done=>{
+        const img=$("planImage");
+        img.onload=()=>{img.onload=null;img.onerror=null;done()};
+        img.onerror=()=>{img.onload=null;img.onerror=null;done()};
+        img.src=planSrc;
+      });
+    }
     if($("planImage").naturalWidth){
       state.planLoaded=true;
       state.planBox=EPPlanUnderlay.resolve(p.planBox,canvas.clientWidth,canvas.clientHeight);
@@ -3925,7 +4093,14 @@ function loadDocImage(file,kind){
     if(check.mime==="image/heic"){EPHeicImport.toJpegDataUrl(file).then(toPng).catch(()=>toast("Не удалось открыть HEIC: "+cfg.subject));return;}
     const reader=new FileReader();
     reader.onerror=()=>toast("Не удалось прочитать файл: "+cfg.subject);
-    reader.onload=()=>toPng(EPImageFormats.withMime(reader.result,check.mime));
+    reader.onload=()=>{
+      let url=EPImageFormats.withMime(reader.result,check.mime);
+      if(check.mime==="image/svg+xml"&&typeof EPExternalMedia!=="undefined"&&EPExternalMedia&&typeof EPExternalMedia.sanitizeSvgDataUrl==="function"){
+        try{url=EPExternalMedia.sanitizeSvgDataUrl(url);}
+        catch(e){toast("Недопустимый SVG: "+cfg.subject);return;}
+      }
+      toPng(url);
+    };
     reader.readAsDataURL(file);
   }).catch(()=>toast("Не удалось прочитать файл: "+cfg.subject));
 }
@@ -4818,6 +4993,9 @@ function applySurcharge(){
   applyProjectSettings();
 }
 $("surchargeInput").oninput=applySurcharge;
+if($("catalogUpdateBtn"))$("catalogUpdateBtn").onclick=previewCatalogUpdate;
+if($("catalogUpdateConfirmBtn"))$("catalogUpdateConfirmBtn").onclick=confirmCatalogUpdate;
+if($("catalogUpdateCancelBtn"))$("catalogUpdateCancelBtn").onclick=()=>{const b=$("catalogUpdateConfirmBox");if(b)b.hidden=true;};
 /* Копирование и вставка постов (Ctrl+C/Ctrl+V, Б9) вынесены в js/postCopyUi.js (EPPostCopyUi.attach, И2):
    буфер в памяти страницы, copyPosts/pastePosts и ответ «буфер не пуст?». Чистые правила — в js/postCopy.js
    (EPPostCopy). attach поднимается ниже, рядом с EPCanvasInput (оттуда приходит canvasPointer). */
@@ -5157,7 +5335,7 @@ const {frameForRoomPlacement}=EPPostVariant.attach({
    top-level app.js (frameForRoomPlacement/getRoomForPoint/clientToWorld/uid/state/toast/render*) — к этому
    моменту уже объявлены. Возвращённые copyPosts/pastePosts/copyBufferFilled зовёт document.onkeydown выше:
    он — отложенный обработчик, на момент его присваивания эти const ещё в TDZ, но вызывается он уже после. */
-const {copyPosts,pastePosts,copyBufferFilled}=EPPostCopyUi.attach({
+const {copyPosts,pastePosts,copyBufferFilled,remapClipboard}=EPPostCopyUi.attach({
   applySegmentWallToPosts,buildSpaceComponents,canvasPointer,clientToWorld,frameForRoomPlacement,getRoomForPoint,notices,renderAll,renderProperties,renderSummary,state,toast,uid,warnFinishMismatch,warnWallMismatch
 });
 
@@ -5190,7 +5368,11 @@ const {setCleanBaseline}=EPProjectFile.attach({
   },
   onCleared:()=>{incompleteSave=false;},
   readTemplates:()=>state.templates,
-  writeTemplates:list=>{try{localStorage.setItem("ep_post_templates",JSON.stringify(list))}catch(e){/* квота */}}
+  writeTemplates:list=>{
+    if(typeof DataService!=="undefined"&&DataService&&typeof DataService.importTemplates==="function")
+      DataService.importTemplates(list);
+    else{try{localStorage.setItem("ep_post_templates",JSON.stringify(list))}catch(e){/* квота */}}
+  }
 });
 
 /* Окно «Данные проекта и КП» (EPProjectSetup.attach, решение владельца 20.10). Провязывает кнопку шапки

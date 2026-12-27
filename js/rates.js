@@ -64,9 +64,14 @@ function manual(rate) {
 function effectiveRate(settings) {
   const s = settings || {};
   const rate = Number(s.eurRate);
-  if (!(rate > 0)) return 0;                 /* курса нет — пересчитывать нечем */
+  if (!Number.isFinite(rate) || !(rate > 0)) return 0; /* курса нет — пересчитывать нечем */
   if (s.rateSource === SRC_MANUAL) return rate;
-  const pct = Number(s.rateSurchargePercent) || 0;
+  const limits = (typeof window !== "undefined" && window.EPAmountLimits)
+    || (typeof require !== "undefined" ? require("./amountLimits.js") : null);
+  const rawPct = Number(s.rateSurchargePercent);
+  const pct = limits && typeof limits.clamp === "function"
+    ? limits.clamp("rateSurchargePercent", rawPct)
+    : (Number.isFinite(rawPct) ? Math.min(100, Math.max(0, rawPct)) : 0);
   return rate * (1 + pct / 100);
 }
 

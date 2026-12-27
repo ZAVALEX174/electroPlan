@@ -12,7 +12,7 @@ const versionFile = /^catalog\/versions\/([a-f0-9]{64})\.json$/;
 const digest = data => createHash("sha256").update(data).digest("hex");
 
 function allowed(file) {
-  return file === "index.html" || file === "js/vendor/xlsx-LICENSE.txt" ||
+  return file === "index.html" || file === "js/vendor/xlsx-LICENSE.txt" || file === "vendor/opencv-LICENSE.txt" ||
     /^css\/[\w-]+\.css$/.test(file) ||
     /^js\/(?:[\w.-]+\.js|vendor\/xlsx\.full\.min\.js)$/.test(file) ||
     /^img\/catalog\/[\w.-]+\.(?:jpg|webp)$/.test(file) ||

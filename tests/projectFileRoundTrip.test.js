@@ -58,6 +58,7 @@ function makeSession() {
   const ctx = {
     $: dom.$, esc: String, state,
     EP_DATA: { settings: freshDefaults() },
+    projectDefaults: freshDefaults(), EPAmountLimits: require("../js/amountLimits.js"),
     EPEstimate, EPPosts, EPOfferOptions,
     EPConfig: { gridSteps: [10], gridDefault: 10, viewMinScale: 0.1, viewMaxScale: 10 },
     EPViewport: { clampScale: s => Math.max(0.1, Math.min(10, s)) },
@@ -137,4 +138,32 @@ test("главный край: в ProjectStore plan:null (переполнени
   assert.equal(live.plan, PLAN_DATA_URL, "живой снимок несёт план, несмотря на plan:null в сторе");
   const wrapper = EPProjectFile.build(live, {}, []);
   assert.equal(wrapper.project.plan, PLAN_DATA_URL, "файл всё равно содержит план (главный край разведки)");
+});
+
+test("Повторное открытие в одной вкладке — неполные и отсутствующие условия получают исходные параметры",async()=>{
+  for(const terms of [undefined,{}, {lightingScheme:"classic",displayCurrency:"EUR"}]){
+    const session=makeSession();
+    session.store.value={...sampleProject(),terms:{materialsPercent:0,workPercent:0,discountPercent:17,
+      vatMode:"included",vatPercent:22,displayCurrency:"RUB",eurRate:88,rateSource:"вручную",
+      lightingScheme:"relay",backlight:{enabled:true},rateSurchargePercent:4}};
+    await session.restore();
+    const next={...sampleProject(),terms};
+    delete next.docHeader;
+    session.store.value=next;
+    await session.restore();
+    const s=session.ctx.EP_DATA.settings;
+    assert.equal(s.workPercent,18);
+    assert.equal(s.materialsPercent,7);
+    assert.equal(s.vatPercent,20);
+    assert.equal(s.vatMode,"surcharge");
+    assert.equal(s.discountPercent,0);
+    assert.equal(s.rateSurchargePercent,0);
+    assert.equal(s.eurRate,null);
+    assert.equal(s.displayCurrency,"EUR");
+    assert.equal(s.lightingScheme,"classic");
+    assert.equal(s.backlight.enabled,false);
+    assert.equal(s.docHeader.project,undefined);
+    const est=EPEstimate.build({devices:[{productId:1}],product:()=>({id:1,code:"QA",name:"QA",price:100}),settings:s});
+    assert.equal(est.total,150);
+  }
 });

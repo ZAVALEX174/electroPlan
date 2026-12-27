@@ -377,13 +377,20 @@ function moduleFace(item) {
 const isPlaceholderImage = url => /no_photo/i.test(String(url || ""));
 
 /* URL картинки товара: детальная (detail) или превью, в порядке приоритета; заглушки
-   пропускаем и берём первую НАСТОЯЩУЮ. Нет настоящей — пустая строка (рисуем фолбэк). */
-const productImage = (item, { detail = false } = {}) => {
+   пропускаем и берём первую НАСТОЯЩУЮ. В браузере внешние http(s)-ссылки фильтруются
+   через EPExternalMedia до явного подтверждения пользователя (SEC-007). */
+const productImage = (item, { detail = false, allowExternal } = {}) => {
   if (!item) return "";
   const preview = item.previewImageUrl || item.preview_image_url || "";
   const full = item.detailImageUrl || item.detail_image_url || item.imageUrl || item.image_url || "";
   const order = detail ? [full, preview] : [preview, full];
-  return order.find(u => u && !isPlaceholderImage(u)) || "";
+  const ext = (typeof window !== "undefined" && window.EPExternalMedia)
+    || (allowExternal === false && typeof require !== "undefined" ? require("./externalMedia.js") : null);
+  return order.find(u => {
+    if (!u || isPlaceholderImage(u)) return false;
+    if (allowExternal === true) return true;
+    return !ext || !!ext.filterProductUrl(u);
+  }) || "";
 };
 
 /* Двойной экспорт: браузеру — namespace (сборщика нет, PLAN 2.2),

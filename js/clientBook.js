@@ -89,6 +89,19 @@ function remember(raw, client, limit, opts) {
   return next.slice(0, max);
 }
 
+/* Удалить одного клиента из книги по ФИО (SEC-023). */
+function remove(raw, fio) {
+  const key = normFio(fio);
+  const list = normalizeList(raw);
+  if (key === "") return list;
+  return list.filter(c => normFio(c.values.fio) !== key);
+}
+
+/* Очистить всю книгу клиентов (SEC-023). */
+function clear() {
+  return [];
+}
+
 /* ТОНКАЯ СВЯЗКА. ctx даёт: $ (узел по id), EP_DATA, EPPrefs, applyTerms (прежняя дверь скидки —
    пишет и поле, и settings, и пересчитывает смету/КП), esc (экранирование для подсказки), fillCustomer
    (прежняя дверь реквизитов заказчика — заполняет поля и галочки из {values,show}), document (для
@@ -118,6 +131,28 @@ function attach(ctx) {
      правка самой СКИДКИ (keepDiscount=false — пишем её целиком). */
   function rememberCurrent(keepDiscount) {
     EPPrefs.set(LIST_KEY, remember(EPPrefs.get(LIST_KEY, []), currentClient(), LIMIT, { keepDiscount: keepDiscount }));
+    renderManageList();
+  }
+
+  function renderManageList() {
+    const box = $("clientBookManage");
+    if (!box) return;
+    const list = normalizeList(EPPrefs.get(LIST_KEY, []));
+    const countEl = $("clientBookCount");
+    const listEl = $("clientBookList");
+    const confirmBtn = $("clientBookClearConfirmBtn");
+    if (confirmBtn) confirmBtn.hidden = true;
+    if (countEl) countEl.textContent = String(list.length);
+    box.hidden = list.length === 0;
+    if (!listEl) return;
+    listEl.innerHTML = list.map(c => {
+      const fio = String(c.values.fio || "").trim();
+      const phone = String(c.values.phone || "").trim();
+      const meta = [phone, Number(c.discountPercent) ? `скидка ${c.discountPercent}%` : ""].filter(Boolean).join(" · ");
+      return `<div class="client-book-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0">`
+        + `<span><strong>${esc(fio)}</strong>${meta ? ` <small>${esc(meta)}</small>` : ""}</span>`
+        + `<button type="button" class="btn ghost small" data-client-remove="${esc(fio)}" title="Удалить клиента из памяти браузера">×</button></div>`;
+    }).join("");
   }
 
   /* Подсказка: datalist по ФИО-полю. Создаём один раз и держим в <body>, а НЕ в контейнере заказчика:
@@ -187,9 +222,38 @@ function attach(ctx) {
     if (dl) e.target.setAttribute("list", dl.id);
     populateSuggest();
   });
+
+  /* Управление книгой клиентов в окне «Данные проекта и КП» (SEC-023): удаление одного клиента
+     и двухшаговая очистка всего списка без затрагивания полей текущего проекта. */
+  const listEl = $("clientBookList");
+  const clearBtn = $("clientBookClearBtn");
+  const clearConfirmBtn = $("clientBookClearConfirmBtn");
+  if (listEl && listEl.addEventListener) {
+    listEl.addEventListener("click", e => {
+      const btn = e.target && e.target.closest ? e.target.closest("[data-client-remove]") : null;
+      if (!btn) return;
+      const fio = btn.dataset ? btn.dataset.clientRemove : btn.getAttribute("data-client-remove");
+      EPPrefs.set(LIST_KEY, remove(EPPrefs.get(LIST_KEY, []), fio));
+      populateSuggest();
+      renderManageList();
+    });
+  }
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      if (clearConfirmBtn) clearConfirmBtn.hidden = false;
+    };
+  }
+  if (clearConfirmBtn) {
+    clearConfirmBtn.onclick = () => {
+      EPPrefs.set(LIST_KEY, clear());
+      populateSuggest();
+      renderManageList();
+    };
+  }
+  renderManageList();
 }
 
-const api = { normFio, normalizeList, find, suggest, remember, attach, LIST_KEY, LIMIT };
+const api = { normFio, normalizeList, find, suggest, remember, remove, clear, attach, LIST_KEY, LIMIT };
 if (typeof window !== "undefined") window.EPClientBook = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

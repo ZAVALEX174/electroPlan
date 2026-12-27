@@ -100,24 +100,61 @@ function isHermeticCover(group, name) {
   return norm(group).toLowerCase() === HERMETIC_GROUP_KEY && HERMETIC_COVER_NAME_RE.test(norm(name));
 }
 
+/* Числовые столбцы шаблона прайса, в которых формулы Excel запрещены (SEC-013, решение владельца:
+   «Требовать числа и показывать строку с формулой»). Одна копия списка для окна проверки и CLI. */
+const NUMERIC_COLUMNS = Object.freeze([
+  "Прайс розница РФ, Евро",
+  "Кол-во в упаковке",
+  "Количество модулей",
+  "Количество уровней в рамке",
+  "Спрашивать подсветку 1 - да, пусто - нет",
+  "Позиция подсветки 1 - верх, 2 - центр, 3 - низ",
+  "Модульность для коробки",
+  "Группа доступа"
+]);
+
+/* Извлечь координаты ячеек с формулами (cell.f) из листа SheetJS в 0-based координатах grid
+   относительно origin(!ref). Возвращает Set строк "r:c". Чистая функция без зависимости от XLSX. */
+function extractFormulaCells(ws, ref) {
+  const out = new Set();
+  if (!ws || typeof ws !== "object") return out;
+  const origin = rangeOrigin(ref != null ? ref : ws["!ref"]);
+  for (const addr of Object.keys(ws)) {
+    if (addr.startsWith("!")) continue;
+    const cell = ws[addr];
+    if (!cell || typeof cell.f !== "string" || cell.f.trim() === "") continue;
+    const m = /^([A-Za-z]+)(\d+)$/.exec(addr);
+    if (!m) continue;
+    let c = 0;
+    const letters = m[1].toUpperCase();
+    for (let i = 0; i < letters.length; i++) c = c * 26 + (letters.charCodeAt(i) - 64);
+    const r = parseInt(m[2], 10) - 1 - origin.r;
+    const col = c - 1 - origin.c;
+    if (r >= 0 && col >= 0) out.add(r + ":" + col);
+  }
+  return out;
+}
+
 /* Выбор листа данных прайса. wbLike:
-     { names: [имена листов], grid(name) -> массив строк, ref?(name) -> строка !ref }.
+     { names: [имена листов], grid(name) -> массив строк, ref?(name) -> строка !ref, sheet?(name) -> лист SheetJS }.
    Правило (решение владельца 25.10, одно для проверки и конвертера): лист «VIMAR» (по trim);
    если такого нет — первый лист, где есть строка-шапка со столбцом «Артикул»; если и такого нет —
    первый лист книги. Грид строим ТОЛЬКО по чужому геттеру (XLSX у вызывающего).
-   Возвращает { name, grid, startRow }. */
+   Возвращает { name, grid, startRow, formulas }. */
 function chooseSheet(wbLike) {
   const names = (wbLike && wbLike.names) || [];
   let name = names.find((n) => norm(n) === "VIMAR");
   if (name == null) name = names.find((n) => findHeaderRow(wbLike.grid(n)) >= 0);
   if (name == null) name = names.length ? names[0] : null;
-  if (name == null) return { name: null, grid: [], startRow: 1 };
+  if (name == null) return { name: null, grid: [], startRow: 1, formulas: new Set() };
   const ref = wbLike.ref ? wbLike.ref(name) : null;
-  return { name, grid: wbLike.grid(name), startRow: startRowOf(ref) };
+  const ws = wbLike.sheet ? wbLike.sheet(name) : null;
+  return { name, grid: wbLike.grid(name), startRow: startRowOf(ref), formulas: extractFormulaCells(ws, ref) };
 }
 
 const api = {
   parsePrice, findHeaderRow, startRowOf, rangeOrigin, moduleCountOf, chooseSheet,
+  NUMERIC_COLUMNS, extractFormulaCells,
   HERMETIC_GROUP_KEY, HERMETIC_COVER_NAME_RE, isHermeticCover,
 };
 

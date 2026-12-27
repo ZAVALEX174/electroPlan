@@ -239,6 +239,11 @@ function check(rows, opts) {
 
   const iCode = idxOf("Артикул");
   const seen = new Set();
+  const formulas = opts && opts.formulas instanceof Set ? opts.formulas : null;
+  const sheetSuffix = opts && opts.sheetName ? ` (лист «${norm(opts.sheetName)}»)` : "";
+  const numericCols = (S && Array.isArray(S.NUMERIC_COLUMNS) ? S.NUMERIC_COLUMNS : ["Прайс розница РФ, Евро"])
+    .map((name) => ({ name, idx: idxOf(name) }))
+    .filter((c) => c.idx >= 0);
 
   for (let r = headerIdx + 1; r < grid.length; r++) {
     const row = grid[r];
@@ -261,14 +266,28 @@ function check(rows, opts) {
     seen.add(code);
     stats.dataRows++;
 
+    // --- SEC-013: формулы в числовых столбцах запрещены (даже если Excel сохранил кэш-значение) ---
+    let priceHasFormula = false;
+    if (formulas && formulas.size) {
+      for (const col of numericCols) {
+        if (formulas.has(r + ":" + col.idx)) {
+          if (col.name === "Прайс розница РФ, Евро") priceHasFormula = true;
+          errors.add("formula:" + col.name, excelRow, (rr) =>
+            `в столбце «${col.name}»${sheetSuffix} найдена формула вместо числа — ${rr.length} (строки ${sampleRows(rr)}); сохраните в файле числовые значения без формул.`);
+        }
+      }
+    }
+
     // --- Цена --- (разбор тот же, что у конвертера: EPPriceSheet.parsePrice)
     const priceCell = cellAt(row, "Прайс розница РФ, Евро");
-    if (norm(priceCell) === "") {
-      errors.add("priceEmpty", excelRow, (rr) => "нет цены — " + rr.length + " (строки " + sampleRows(rr) + ").");
-    } else {
-      const pv = S ? S.parsePrice(priceCell) : NaN;
-      if (!Number.isFinite(pv) || pv <= 0) {
-        errors.add("priceBad", excelRow, (rr) => "цена не число или не больше нуля — " + rr.length + " (строки " + sampleRows(rr) + ").");
+    if (!priceHasFormula) {
+      if (norm(priceCell) === "") {
+        errors.add("priceEmpty", excelRow, (rr) => "нет цены — " + rr.length + " (строки " + sampleRows(rr) + ").");
+      } else {
+        const pv = S ? S.parsePrice(priceCell) : NaN;
+        if (!Number.isFinite(pv) || pv <= 0) {
+          errors.add("priceBad", excelRow, (rr) => "цена не число или не больше нуля — " + rr.length + " (строки " + sampleRows(rr) + ").");
+        }
       }
     }
 

@@ -64,7 +64,7 @@ function assignIf(product, field, value) {
 function convert(rows, options) {
   const { T, S } = deps();
   const opts = options || {};
-  const validation = T.check(rows, { startRow: opts.startRow });
+  const validation = T.check(rows, { startRow: opts.startRow, formulas: opts.formulas, sheetName: opts.sheetName });
   if (!validation.ok) return { ...validation, products: [], changes: null };
   const grid = Array.isArray(rows) ? rows : [];
   const headerIndex = S.findHeaderRow(grid);

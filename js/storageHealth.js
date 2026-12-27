@@ -14,6 +14,27 @@ function statusFor(mode) {
       text: "Чертёж не поместился в память браузера — сохранены посты и комнаты. Скачайте проект в файл, чтобы не потерять чертёж."
     };
   }
+  if (mode === "conflict") {
+    return {
+      visible: true,
+      severity: "error",
+      text: "Проект изменён в другой вкладке — автосохранение здесь остановлено, чтобы не затереть новые данные. Скачайте копию этой вкладки или перезагрузите страницу."
+    };
+  }
+  if (mode === "corrupt") {
+    return {
+      visible: true,
+      severity: "error",
+      text: "Сохранённый в браузере проект повреждён — автосохранение остановлено, чтобы не затереть данные. Скачайте сырую копию или начните новый проект."
+    };
+  }
+  if (mode === "unavailable") {
+    return {
+      visible: true,
+      severity: "error",
+      text: "Хранилище браузера недоступно — изменения не сохраняются автоматически. Скачайте проект в файл."
+    };
+  }
   if (mode === "failed") {
     return {
       visible: true,
@@ -38,14 +59,32 @@ function render(node, mode, deps) {
   node.hidden = false;
   node.classList.toggle("is-error", info.severity === "error");
   node.classList.toggle("is-warn", info.severity === "warn");
-  node.innerHTML = `<span>${esc(info.text)}</span>`
-    + (typeof d.onDownload === "function"
-      ? `<button type="button" class="btn small canvas-storage-btn" data-storage-download="1">Скачать проект</button>`
-      : "");
-  if (typeof d.onDownload === "function") {
-    const btn = node.querySelector("[data-storage-download]");
-    if (btn) btn.onclick = () => d.onDownload();
+  let buttons = "";
+  if (mode === "corrupt") {
+    if (typeof d.onDownloadRaw === "function") {
+      buttons += `<button type="button" class="btn small canvas-storage-btn" data-storage-raw="1">Скачать сырую копию</button>`;
+    }
+    if (typeof d.onResetCorrupt === "function") {
+      buttons += `<button type="button" class="btn small canvas-storage-btn" data-storage-reset="1">Начать заново</button>`;
+    }
+  } else {
+    if (typeof d.onDownload === "function") {
+      buttons += `<button type="button" class="btn small canvas-storage-btn" data-storage-download="1">Скачать проект</button>`;
+    }
+    if (mode === "conflict" && typeof d.onReload === "function") {
+      buttons += `<button type="button" class="btn small canvas-storage-btn" data-storage-reload="1">Перезагрузить</button>`;
+    }
   }
+  node.innerHTML = `<span>${esc(info.text)}</span>` + buttons;
+  const bind = (sel, fn) => {
+    if (typeof fn !== "function") return;
+    const btn = node.querySelector(sel);
+    if (btn) btn.onclick = () => fn();
+  };
+  bind("[data-storage-download]", d.onDownload);
+  bind("[data-storage-reload]", d.onReload);
+  bind("[data-storage-raw]", d.onDownloadRaw);
+  bind("[data-storage-reset]", d.onResetCorrupt);
   return info;
 }
 

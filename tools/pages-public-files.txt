@@ -6110,3 +6110,11 @@ vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js
 vendor/pdfjs/wasm/qcms_bg.wasm
 vendor/pdfjs/wasm/quickjs-eval.js
 vendor/pdfjs/wasm/quickjs-eval.wasm
+vendor/dwgdxf/LICENSE
+vendor/dxf-parser/LICENSE
+vendor/opencv-LICENSE.txt
+vendor/pdfjs/LICENSE
+js/amountLimits.js
+js/projectValidate.js
+js/catalogDiff.js
+js/externalMedia.js

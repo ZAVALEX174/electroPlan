@@ -150,10 +150,17 @@ function renderItem(it) {
    (true только у «выделить»), label — подпись строки НДС словами заказчика (пусто у «не учитывать»).
    Потребители берут ЧИСЛА отсюда и формулу не повторяют — иначе панель «Стоимость проекта» и КП
    разошлись бы (§7.1). Неизвестный режим трактуем как «начислить сверху» — прежнее поведение галочки. */
+function amountClamp(key, value, max) {
+  const api = (typeof window !== "undefined" && window.EPAmountLimits)
+    || (typeof require !== "undefined" ? require("./amountLimits.js") : null);
+  if (api && typeof api.clamp === "function") return api.clamp(key, value);
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
+}
 const VAT_LABELS = { none: "", included: "в т.ч. НДС", surcharge: "НДС" };
 function vatBreakdown(base, mode, percent) {
   const sub = Number(base) || 0;
-  const p = Math.max(0, Number(percent) || 0);
+  const p = amountClamp("vatPercent", percent, 30);
   const m = (mode === "none" || mode === "included" || mode === "surcharge") ? mode : "surcharge";
   /* «Не учитывать» обнуляет и ставку: её негде показать, а нулём она гарантирует, что
      ни один потребитель не напечатает «НДС 0%» (панель и КП гейтят строку по amount). */
@@ -445,8 +452,8 @@ function totalsShown(est, rate, currency) {
      бы расхождение в рубль). Добора нет → topUpSum=0 → база = «Оборудование − Скидка», числа прежние. */
   const equipmentNoTopUp = round2(equipment - topUpSum);
   const baseForPercents = round2(equipmentNoTopUp - discountForEquipment(equipmentNoTopUp));
-  const materials = roundShown(baseForPercents * (Number(e.materialsPercent) || 0) / 100, currency, "up");
-  const work      = roundShown(baseForPercents * (Number(e.workPercent)      || 0) / 100, currency, "up");
+  const materials = roundShown(baseForPercents * amountClamp("materialsPercent", e.materialsPercent, 200) / 100, currency, "up");
+  const work      = roundShown(baseForPercents * amountClamp("workPercent",      e.workPercent,      200) / 100, currency, "up");
   /* База НДС — сумма УЖЕ ОКРУГЛЁННЫХ строк (оборудование − скидка + материалы + работы), а не
      round2(subtotal × курс): человек видит именно эти четыре числа, и их сумма обязана дать итог.
      round2 снимает дребезг двоичной арифметики — слагаемые уже с точностью до копейки/рубля. */
@@ -925,8 +932,10 @@ function build(input) {
     g.discountAmount = db.rows[i].amount;
   });
   const equipmentNet = equipment - dbBase.total;
-  const materials = equipmentNet * (Number(s.materialsPercent) || 0) / 100;
-  const work = equipmentNet * (Number(s.workPercent) || 0) / 100;
+  const materialsPercent = amountClamp("materialsPercent", s.materialsPercent, 200);
+  const workPercent = amountClamp("workPercent", s.workPercent, 200);
+  const materials = equipmentNet * materialsPercent / 100;
+  const work = equipmentNet * workPercent / 100;
   /* База НДС-ФЛАГА — С добором: «Оборудование (с добором) − Скидка (с добором)» + материалы + работы.
      Так est.vat истинен ровно тогда, когда НДС есть в totalsShown — в том числе если база постов
      обнулена личной скидкой, а ненулевым остаётся только добор. Сырое subtotal наружу не читается, это
@@ -936,7 +945,7 @@ function build(input) {
   /* НДС: режим проекта решает, как база (subtotal) превращается в итог. Всю арифметику и подпись
      держит vatBreakdown (§7.1) — и панель, и КП берут из est готовые числа, второй копии формулы
      «итог × p/(100+p)» нигде нет. Режим читаем через vatModeOf: там же миграция старой галочки. */
-  const vatInfo = vatBreakdown(subtotal, vatModeOf(s), Number(s.vatPercent) || 0);
+  const vatInfo = vatBreakdown(subtotal, vatModeOf(s), amountClamp("vatPercent", s.vatPercent, 30));
 
   return {
     groups: groupList, missing,
@@ -948,7 +957,7 @@ function build(input) {
        работы как процент от напечатанного «Оборудование − Скидка», а не как est.materials × курс, и
        берёт проценты отсюда, а не из settings из другого места (§7.1 — одно чтение настроек). Сами
        est.materials/est.work (евро) остаются для совместимости и как признак показа строк. */
-    materialsPercent: Number(s.materialsPercent) || 0, workPercent: Number(s.workPercent) || 0,
+    materialsPercent, workPercent,
     materials, work, subtotal,
     vatMode: vatInfo.mode, vatPercent: vatInfo.percent, vat: vatInfo.amount,
     vatIncluded: vatInfo.included, vatLabel: vatInfo.label, total: vatInfo.total

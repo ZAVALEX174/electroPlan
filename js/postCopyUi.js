@@ -156,7 +156,13 @@ function pastePosts(){
   else toast(`Вставлено постов: ${placed.length}.`);
 }
 
-return {copyPosts,pastePosts,copyBufferFilled};
+function remapClipboard(migration){
+  if(!_copyBuffer)return;
+  if(!migration){_copyBuffer=null;return}
+  const items=_copyBuffer.items.map(item=>({...item,post:migration.post(item.post)}));
+  _copyBuffer=migration.missing.size?null:{..._copyBuffer,items};
+}
+return {copyPosts,pastePosts,copyBufferFilled,remapClipboard};
 }
 
 /* Двойной экспорт: браузеру — namespace (сборщика нет, PLAN 2.2), Node — module.exports для автотестов. */

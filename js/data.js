@@ -293,8 +293,65 @@ window.EP_DATA = {
   })()
 };
 
+const EPTemplateStore = (() => {
+  const key = "ep_post_templates";
+  let warning = null, damaged = null;
+  const valid = list => Array.isArray(list) && list.every(item => item && typeof item === "object" && !Array.isArray(item));
+  const report = (mode, raw = null) => { warning = mode; damaged = raw; };
+  function read() {
+    let raw;
+    try { raw = localStorage.getItem(key); }
+    catch { report("unavailable"); return null; }
+    if (raw === null) { report(null); return []; }
+    try {
+      const list = JSON.parse(raw);
+      if (!valid(list)) throw new Error("Некорректный список шаблонов");
+      report(null);
+      return list;
+    } catch {
+      report("corrupt", raw);
+      return null;
+    }
+  }
+  function change(operation) {
+    const list = read();
+    if (!list) {
+      throw new Error(warning === "corrupt"
+        ? "Библиотека готовых постов повреждена — сбросьте её перед сохранением шаблона"
+        : "Хранилище браузера недоступно — шаблон не сохранён");
+    }
+    const next = operation(list.slice());
+    if (!valid(next)) throw new Error("Не удалось подготовить список шаблонов");
+    try { localStorage.setItem(key, JSON.stringify(next)); }
+    catch {
+      report("write");
+      throw new Error("Не удалось сохранить библиотеку шаблонов в браузере");
+    }
+  }
+  function resetDamaged() {
+    if (warning !== "corrupt") return false;
+    try {
+      if (localStorage.getItem(key) !== damaged) return false;
+      localStorage.removeItem(key);
+      report(null);
+      return true;
+    } catch { return false; }
+  }
+  return { read, change, resetDamaged, get warning(){ return warning; }, get damaged(){ return damaged; } };
+})();
+
 window.DataService = {
   mode: window.EP_DATA.settings.dataMode,
+  get templateWarning(){ return EPTemplateStore.warning; },
+  get damagedTemplates(){ return EPTemplateStore.damaged; },
+  resetDamagedTemplates: EPTemplateStore.resetDamaged,
+  importTemplates(list){
+    if (!Array.isArray(list)) return false;
+    try {
+      EPTemplateStore.change(current => current.length ? current : list);
+      return true;
+    } catch { return false; }
+  },
   async getProducts(){
     if(this.mode === "api"){
       const response = await fetch(window.EP_DATA.settings.apiBase + "/products");
@@ -319,7 +376,7 @@ window.DataService = {
       if(!response.ok) throw new Error("Ошибка загрузки постов");
       return response.json();
     }
-    return JSON.parse(localStorage.getItem("ep_post_templates") || "[]");
+    return EPTemplateStore.read() || [];
   },
   async savePost(post){
     if(this.mode === "api"){
@@ -331,10 +388,11 @@ window.DataService = {
       if(!response.ok) throw new Error("Ошибка сохранения поста");
       return response.json();
     }
-    const list = JSON.parse(localStorage.getItem("ep_post_templates") || "[]");
-    const index = list.findIndex(x=>x.id===post.id);
-    if(index>=0) list[index]=post; else list.push(post);
-    localStorage.setItem("ep_post_templates",JSON.stringify(list));
+    EPTemplateStore.change(list => {
+      const index = list.findIndex(x => x.id === post.id);
+      if (index >= 0) list[index] = post; else list.push(post);
+      return list;
+    });
     return post;
   },
   async deletePost(id){
@@ -342,7 +400,6 @@ window.DataService = {
       await fetch(window.EP_DATA.settings.apiBase + "/posts/"+id,{method:"DELETE"});
       return;
     }
-    const list=JSON.parse(localStorage.getItem("ep_post_templates")||"[]").filter(x=>x.id!==id);
-    localStorage.setItem("ep_post_templates",JSON.stringify(list));
+    EPTemplateStore.change(list => list.filter(x => x.id !== id));
   }
 };
